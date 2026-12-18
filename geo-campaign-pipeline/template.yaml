@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
   Real-time location-based campaign pipeline - Phase 1 foundation
-  (KMS key, S3 data lake, Kinesis stream, DynamoDB flagged-customers table).
+  (KMS key, S3 data lake, Kinesis stream, DynamoDB flagged-customers table)
+  plus the Phase 2 Glue streaming job.
 
 Parameters:
   Environment:
@@ -18,6 +19,21 @@ Parameters:
     MinValue: 1
     MaxValue: 4
     Description: Provisioned shards (1 shard = 1 MB/s or 1000 records/s in).
+
+  StartingPosition:
+    Type: String
+    Default: latest
+    AllowedValues: [latest, trim_horizon]
+    Description: Where the streaming job starts reading (trim_horizon replays the 24h retention).
+  DedupTtlHours:
+    Type: Number
+    Default: 24
+    MinValue: 1
+    Description: One offer per customer per store within this window.
+  BatchWindowSize:
+    Type: String
+    Default: 10 seconds
+    Description: Micro-batch interval for the streaming job.
 
 Conditions:
   IsProd: !Equals [!Ref Environment, prod]
@@ -140,6 +156,105 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: !If [IsProd, true, false]
 
+  # ------------------------------------------------------------- Glue streaming
+  GlueJobRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSGlueServiceRole'
+      Policies:
+        - PolicyName: streaming-job-access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadEventStream
+                Effect: Allow
+                Action:
+                  - kinesis:DescribeStream
+                  - kinesis:DescribeStreamSummary
+                  - kinesis:GetRecords
+                  - kinesis:GetShardIterator
+                  - kinesis:ListShards
+                Resource: !GetAtt EventStream.Arn
+              - Sid: ListLakeBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                  - s3:GetBucketLocation
+                Resource: !GetAtt DataLakeBucket.Arn
+              - Sid: ReadReferenceDataAndScript
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub '${DataLakeBucket.Arn}/reference/*'
+                  - !Sub '${DataLakeBucket.Arn}/glue-scripts/*'
+              - Sid: WriteResultsAndCheckpoints
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:AbortMultipartUpload
+                  - s3:ListMultipartUploadParts
+                Resource:
+                  - !Sub '${DataLakeBucket.Arn}/enriched/*'
+                  - !Sub '${DataLakeBucket.Arn}/quarantine/*'
+                  - !Sub '${DataLakeBucket.Arn}/checkpoints/*'
+                  # The S3 filesystem also writes empty "<prefix>_$folder$" directory
+                  # markers at the bucket root, outside the prefixes above.
+                  - !Sub '${DataLakeBucket.Arn}/enriched_$folder$'
+                  - !Sub '${DataLakeBucket.Arn}/quarantine_$folder$'
+                  - !Sub '${DataLakeBucket.Arn}/checkpoints_$folder$'
+              - Sid: WriteFlaggedCustomers
+                Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt FlaggedCustomersTable.Arn
+              - Sid: UseDataKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                  - kms:DescribeKey
+                Resource: !GetAtt DataKey.Arn
+              - Sid: PublishMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+
+  StreamingJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-streaming'
+      Description: Kinesis -> validate, enrich, geofence -> S3 + DynamoDB
+      Role: !GetAtt GlueJobRole.Arn
+      GlueVersion: '5.0'
+      WorkerType: G.1X
+      NumberOfWorkers: 2 # minimum for a streaming job; the main cost driver, so stop it when idle
+      MaxRetries: 0
+      Command:
+        Name: gluestreaming
+        PythonVersion: '3'
+        # Uploaded separately by `make upload-script`; the path is deterministic.
+        ScriptLocation: !Sub 's3://${DataLakeBucket}/glue-scripts/streaming_job.py'
+      DefaultArguments:
+        '--job-language': python
+        '--enable-metrics': 'true'
+        '--enable-continuous-cloudwatch-log': 'true'
+        '--STREAM_ARN': !GetAtt EventStream.Arn
+        '--DATA_BUCKET': !Ref DataLakeBucket
+        '--TABLE_NAME': !Ref FlaggedCustomersTable
+        '--STARTING_POSITION': !Ref StartingPosition
+        '--DEDUP_TTL_HOURS': !Ref DedupTtlHours
+        '--WINDOW_SIZE': !Ref BatchWindowSize
+
 Outputs:
   DataLakeBucketName:
     Value: !Ref DataLakeBucket
@@ -153,3 +268,7 @@ Outputs:
     Value: !GetAtt FlaggedCustomersTable.StreamArn
   DataKeyArn:
     Value: !GetAtt DataKey.Arn
+  StreamingJobName:
+    Value: !Ref StreamingJob
+  GlueJobRoleArn:
+    Value: !GetAtt GlueJobRole.Arn

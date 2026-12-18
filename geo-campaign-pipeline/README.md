@@ -4,7 +4,7 @@ A serverless-first AWS pipeline that ingests simulated telecom events, flags cus
 who connect to towers near a store, and triggers a (simulated) campaign offer in near
 real time. A scheduled batch job builds daily summary tables.
 
-> **Status:** Phase 1 of 7 (foundation). See the [roadmap](#roadmap).
+> **Status:** Phase 2 of 7 (streaming job). See the [roadmap](#roadmap).
 
 ## Architecture
 
@@ -27,6 +27,7 @@ EventBridge Scheduler -> Step Functions -> Athena -> S3 summaries (daily)
 |---|---|
 | Tower to store-zone lookup precomputed with haversine | Streaming job does a cheap broadcast join instead of per-event geometry |
 | DynamoDB conditional write for dedup | One mechanism handles dedup and campaign trigger ([ADR 0001](docs/adr/0001-dedup-with-conditional-writes.md)) |
+| Broadcast joins, reference data reloaded per micro-batch | Small dimensions: no shuffle, and reference updates need no restart |
 | Hashed MSISDN, marketing opt-in flag | No raw phone numbers in the pipeline; only opted-in customers are targeted |
 | Single KMS key, S3 TLS-only policy, public access blocked | Encryption at rest and in transit by default |
 | S3 lifecycle rules | Caps storage cost for a portfolio account |
@@ -39,18 +40,25 @@ make install
 make data            # generates data/reference/*.csv (1000 customers, 50 towers, 5 stores)
 make simulate-dry    # prints events instead of sending them
 make validate        # ruff + cfn-lint + pytest (same as CI)
+make install-spark   # optional: also runs the Spark transform tests (needs Java 11/17/21)
 ```
 
-## Deploy to AWS
+## Deploy and run on AWS
 
 Requires the AWS CLI (configured) and the AWS SAM CLI.
 
 ```bash
-make deploy ENV=dev
-make upload-reference ENV=dev
-make simulate ENV=dev          # Ctrl-C to stop
-make teardown ENV=dev          # empties the bucket and deletes the stack
+make deploy ENV=dev            # stack + uploads the Glue script
+make upload-reference ENV=dev  # customers, towers, zones -> S3
+make glue-start ENV=dev        # starts the streaming job; wait for RUNNING (make glue-status)
+make simulate ENV=dev          # second terminal; Ctrl-C to stop
+make check ENV=dev             # object counts in enriched/ and quarantine/, flagged customers
+make glue-stop ENV=dev         # stop billing
+make teardown ENV=dev          # stops the job, empties the bucket, deletes the stack
 ```
+
+The job starts at `latest`, so start it before the simulator. Parameters (`StartingPosition`,
+`DedupTtlHours`, `BatchWindowSize`) are set in `template.yaml`.
 
 ## Event contract
 
@@ -65,13 +73,14 @@ quarantine prefix. The simulator injects malformed records (`--bad-rate`) to exe
 ## Cost notes
 
 Idle cost is low (KMS key, an on-demand table, one Kinesis shard of roughly $11/month at
-list price). The Glue streaming job added in Phase 2 is the expensive part, so always
-run `make teardown` when you are done. Check current AWS pricing for your region.
+list price). The Glue streaming job is the expensive part: it needs at least 2 workers
+(2 DPU, roughly $0.88/hour at list price, billed per second while running). Always run
+`make glue-stop` or `make teardown` when you are done, and check current AWS pricing.
 
 ## Roadmap
 
 - [x] **Phase 1** Foundation: SAM template, reference data, simulator, tests, CI lint/test
-- [ ] **Phase 2** Glue Streaming job (joins, geofence, sinks)
+- [x] **Phase 2** Glue Streaming job (validation, joins, geofence, S3 + DynamoDB sinks) ([ADR 0002](docs/adr/0002-glue-streaming-design.md))
 - [ ] **Phase 3** Campaign trigger (DynamoDB Streams, Lambda, SNS)
 - [ ] **Phase 4** Daily batch (EventBridge, Step Functions, Athena)
 - [ ] **Phase 5** Observability and security hardening

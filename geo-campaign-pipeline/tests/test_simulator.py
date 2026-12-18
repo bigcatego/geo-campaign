@@ -59,7 +59,7 @@ def test_deterministic_with_seed_and_fixed_clock(ref):
     a = EventSimulator(customers, towers, seed=9, clock=clock).next_batch(50)
     b = EventSimulator(customers, towers, seed=9, clock=clock).next_batch(50)
     assert a == b
-    assert json.loads(a[0][1])["ts"] == "2026-01-01T00:00:00.000Z"
+    assert json.loads(a[-1][1])["ts"] == "2026-01-01T00:00:00.000Z"
 
 
 def test_customers_only_move_to_neighbour_towers(ref):
@@ -138,3 +138,15 @@ def test_run_exits_with_helpful_message_when_reference_data_missing(tmp_path):
     with pytest.raises(SystemExit) as exc:
         run(argparse.Namespace(ref_dir=tmp_path))
     assert "make data" in str(exc.value)
+
+
+def test_timestamps_are_spread_across_the_batch_second(ref):
+    from datetime import datetime, timezone
+
+    customers, towers = ref
+    clock = lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)  # noqa: E731
+    batch = EventSimulator(customers, towers, clock=clock).next_batch(20)
+    stamps = [json.loads(p)["ts"] for _, p in batch]
+    assert stamps == sorted(stamps)
+    assert len(set(stamps)) == 20
+    assert stamps[0] == "2025-12-31T23:59:59.050Z"

@@ -21,7 +21,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from geo_campaign.geo import haversine_m
@@ -84,7 +84,7 @@ class EventSimulator:
         self._bad_rate = bad_rate
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
-    def _event(self) -> dict:
+    def _event(self, ts: datetime) -> dict:
         cid = self._rng.choice(self._ids)
         tower = self._state[cid]
         if cid not in self._seen:
@@ -101,7 +101,7 @@ class EventSimulator:
             "customer_id": cid,
             "tower_id": tower,
             "event_type": etype,
-            "ts": self._clock().isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "ts": ts.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         }
 
     def _corrupt(self, event: dict) -> bytes:
@@ -120,8 +120,10 @@ class EventSimulator:
 
     def next_batch(self, n: int) -> list[Record]:
         records = []
-        for _ in range(n):
-            event = self._event()
+        now = self._clock()
+        for i in range(n):
+            # Spread events over the last second rather than stamping them all identically.
+            event = self._event(now - timedelta(seconds=(n - 1 - i) / n))
             if self._rng.random() < self._bad_rate:
                 payload = self._corrupt(event)
             else:

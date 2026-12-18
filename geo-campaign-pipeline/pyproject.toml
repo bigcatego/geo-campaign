@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "glue"]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -14,3 +14,6 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+"glue/*" = ["N812"]  # `functions as F` is the standard PySpark alias
