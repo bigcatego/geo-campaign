@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.aws-sam/
+samconfig.toml
+data/reference/*.csv
+*.zip
