@@ -10,7 +10,7 @@ stack_output = $(shell aws cloudformation describe-stacks --stack-name $(STACK) 
   --query "Stacks[0].Outputs[?OutputKey=='$(1)'].OutputValue" --output text)
 
 .PHONY: install install-spark data lint test validate simulate-dry deploy upload-script \
-  upload-reference simulate glue-start glue-stop glue-status check teardown
+  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq teardown
 
 install:            ## install dev dependencies
 	pip install -r requirements-dev.txt
@@ -32,9 +32,12 @@ validate: lint test ## everything CI runs
 simulate-dry: data  ## print events without touching AWS
 	python -m geo_campaign.simulator --dry-run --duration 5 --rate 5
 
-deploy:             ## build and deploy the stack, then upload the Glue script
-	sam build && sam deploy --stack-name $(STACK) --region $(REGION) \
-	  --capabilities CAPABILITY_IAM --resolve-s3 --parameter-overrides Environment=$(ENV)
+deploy:             ## deploy the stack (optional: EMAIL=you@example.com), then upload the Glue script
+	@# No `sam build`: nothing to compile, and it would demand a local Python matching the Lambda runtime.
+	@# --template-file is explicit so a stale .aws-sam/build template is never deployed.
+	sam deploy --template-file template.yaml --stack-name $(STACK) --region $(REGION) \
+	  --capabilities CAPABILITY_IAM --resolve-s3 --no-fail-on-empty-changeset \
+	  --parameter-overrides Environment=$(ENV) $(if $(EMAIL),NotificationEmail=$(EMAIL))
 	$(MAKE) upload-script ENV=$(ENV) REGION=$(REGION)
 
 upload-script:      ## push glue/streaming_job.py to the data lake
@@ -63,6 +66,19 @@ check:              ## what has landed in S3 and DynamoDB
 	aws s3 ls s3://$(call stack_output,DataLakeBucketName)/enriched/ --recursive --summarize | tail -2
 	aws s3 ls s3://$(call stack_output,DataLakeBucketName)/quarantine/ --recursive --summarize | tail -2
 	aws dynamodb scan --table-name $(call stack_output,FlaggedCustomersTableName) --select COUNT --region $(REGION)
+
+offers:             ## offers by status (SENT / SUPPRESSED_CAP) in the offers table
+	@T=$(call stack_output,OffersTableName); for S in SENT SUPPRESSED_CAP PENDING; do \
+	  printf "%s: " $$S; aws dynamodb scan --table-name $$T --region $(REGION) --select COUNT \
+	  --filter-expression "#s = :s" --expression-attribute-names '{"#s":"status"}' \
+	  --expression-attribute-values "{\":s\":{\"S\":\"$$S\"}}" --query Count --output text; done
+
+lambda-logs:        ## follow the campaign Lambda logs
+	aws logs tail /aws/lambda/geo-campaign-$(ENV)-campaign --region $(REGION) --since 10m --follow
+
+dlq:                ## messages waiting in the dead-letter queue (should be 0)
+	aws sqs get-queue-attributes --queue-url $(call stack_output,CampaignDlqUrl) --region $(REGION) \
+	  --attribute-names ApproximateNumberOfMessages --query Attributes --output text
 
 teardown: glue-stop ## stop the job, empty the bucket, delete the stack
 	aws s3 rm s3://$(call stack_output,DataLakeBucketName) --recursive --region $(REGION)

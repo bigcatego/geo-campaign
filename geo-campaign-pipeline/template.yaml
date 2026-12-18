@@ -3,7 +3,7 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
   Real-time location-based campaign pipeline - Phase 1 foundation
   (KMS key, S3 data lake, Kinesis stream, DynamoDB flagged-customers table)
-  plus the Phase 2 Glue streaming job.
+  plus the Phase 2 Glue streaming job and the Phase 3 campaign trigger (Lambda, SNS).
 
 Parameters:
   Environment:
@@ -35,7 +35,18 @@ Parameters:
     Default: 10 seconds
     Description: Micro-batch interval for the streaming job.
 
+  NotificationEmail:
+    Type: String
+    Default: ''
+    Description: Optional. Subscribes this address to offer notifications (confirm via the email AWS sends).
+  MaxNotificationsPerHour:
+    Type: Number
+    Default: 20
+    MinValue: 0
+    Description: Cap on real SNS notifications per hour; extra offers are recorded as SUPPRESSED_CAP.
+
 Conditions:
+  HasNotificationEmail: !Not [!Equals [!Ref NotificationEmail, '']]
   IsProd: !Equals [!Ref Environment, prod]
 
 Resources:
@@ -255,6 +266,116 @@ Resources:
         '--DEDUP_TTL_HOURS': !Ref DedupTtlHours
         '--WINDOW_SIZE': !Ref BatchWindowSize
 
+  # ------------------------------------------------------------ Campaign trigger
+  OffersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${Environment}-offers'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: offer_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: offer_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt DataKey.Arn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProd, true, false]
+
+  OffersTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ProjectName}-${Environment}-offers'
+      KmsMasterKeyId: alias/aws/sns
+
+  OffersEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasNotificationEmail
+    Properties:
+      TopicArn: !Ref OffersTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  CampaignDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-${Environment}-campaign-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  CampaignLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ProjectName}-${Environment}-campaign'
+      RetentionInDays: 14
+
+  CampaignFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: CampaignLogGroup
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-campaign'
+      Description: Flagged customer -> idempotent offer record -> rate-capped SNS notification
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: geo_campaign.campaign_handler.handler
+      CodeUri: src/
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          OFFERS_TABLE: !Ref OffersTable
+          TOPIC_ARN: !Ref OffersTopic
+          MAX_NOTIFICATIONS_PER_HOUR: !Ref MaxNotificationsPerHour
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: WriteOffers
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt OffersTable.Arn
+            - Sid: PublishOffers
+              Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref OffersTopic
+            - Sid: SendFailuresToDlq
+              Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt CampaignDeadLetterQueue.Arn
+            - Sid: UseDataKey
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource: !GetAtt DataKey.Arn
+      Events:
+        FlaggedCustomers:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt FlaggedCustomersTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+            MaximumRetryAttempts: 3
+            MaximumRecordAgeInSeconds: 3600
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            DestinationConfig:
+              OnFailure:
+                Type: SQS
+                Destination: !GetAtt CampaignDeadLetterQueue.Arn
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName": ["INSERT", "MODIFY"]}'
+
 Outputs:
   DataLakeBucketName:
     Value: !Ref DataLakeBucket
@@ -272,3 +393,11 @@ Outputs:
     Value: !Ref StreamingJob
   GlueJobRoleArn:
     Value: !GetAtt GlueJobRole.Arn
+  OffersTableName:
+    Value: !Ref OffersTable
+  OffersTopicArn:
+    Value: !Ref OffersTopic
+  CampaignFunctionName:
+    Value: !Ref CampaignFunction
+  CampaignDlqUrl:
+    Value: !Ref CampaignDeadLetterQueue
