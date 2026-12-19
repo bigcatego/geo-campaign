@@ -29,6 +29,17 @@ jobs:
       PREVIEW_PARAMETERS: ${{ secrets.PREVIEW_PARAMETERS }} # secret: the repository is public
       GH_TOKEN: ${{ github.token }}
     steps:
+      # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
+      - name: Inspect OIDC token claims
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            console.log("OIDC Issuer:", payload.iss);
+            console.log("OIDC Audience:", payload.aud);
+            console.log("OIDC Subject:", payload.sub);
+
       - name: Mask email addresses in logs
         run: |
           for pair in $PREVIEW_PARAMETERS; do
