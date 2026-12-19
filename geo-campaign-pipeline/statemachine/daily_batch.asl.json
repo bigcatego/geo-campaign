@@ -1,0 +1,401 @@
+{
+  "Comment": "Daily batch: audit data quality, then publish idempotent summary tables.",
+  "StartAt": "ResolveDate",
+  "States": {
+    "ResolveDate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${BatchDatesFunctionArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "report_date.$": "$.Payload.report_date",
+        "date_sql.$": "$.Payload.date_sql",
+        "dt_sql.$": "$.Payload.dt_sql"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "PrepareDdl"
+    },
+    "PrepareDdl": {
+      "Type": "Pass",
+      "Result": {
+        "statements": [
+          "CREATE TABLE IF NOT EXISTS ${Database}.daily_quality (dt date, good_rows bigint, good_events bigint, quarantined_events bigint) LOCATION 's3://${Bucket}/summaries/daily_quality/' TBLPROPERTIES ('table_type'='ICEBERG')",
+          "CREATE TABLE IF NOT EXISTS ${Database}.daily_store_summary (dt date, store_id string, zone_events bigint, unique_customers bigint, opted_in_customers bigint, towers_seen bigint) PARTITIONED BY (dt) LOCATION 's3://${Bucket}/summaries/daily_store_summary/' TBLPROPERTIES ('table_type'='ICEBERG')",
+          "CREATE TABLE IF NOT EXISTS ${Database}.daily_segment_summary (dt date, segment string, events bigint, zone_events bigint, unique_customers bigint) PARTITIONED BY (dt) LOCATION 's3://${Bucket}/summaries/daily_segment_summary/' TBLPROPERTIES ('table_type'='ICEBERG')"
+        ]
+      },
+      "ResultPath": "$.ddl",
+      "Next": "EnsureTables"
+    },
+    "EnsureTables": {
+      "Type": "Map",
+      "ItemsPath": "$.ddl.statements",
+      "MaxConcurrency": 1,
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "RunDdl",
+        "States": {
+          "RunDdl": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+            "Parameters": {
+              "QueryString.$": "$",
+              "WorkGroup": "${WorkGroup}"
+            },
+            "TimeoutSeconds": 900,
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Athena.TooManyRequestsException",
+                  "Athena.InternalServerException"
+                ],
+                "IntervalSeconds": 5,
+                "MaxAttempts": 3,
+                "BackoffRate": 2
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "DeleteQuality"
+    },
+    "DeleteQuality": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('DELETE FROM ${Database}.daily_quality WHERE dt = {}', $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "InsertQuality"
+    },
+    "InsertQuality": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('INSERT INTO ${Database}.daily_quality SELECT {} AS dt, (SELECT count(*) FROM ${Database}.enriched_events WHERE dt = {}) AS good_rows, (SELECT count(DISTINCT event_id) FROM ${Database}.enriched_events WHERE dt = {}) AS good_events, (SELECT count(*) FROM ${Database}.quarantine_events WHERE dt = {}) AS quarantined_events', $.date_sql, $.dt_sql, $.dt_sql, $.dt_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "QueryQuality"
+    },
+    "QueryQuality": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('SELECT good_events, COALESCE(CAST(quarantined_events AS double) / NULLIF(CAST(good_rows + quarantined_events AS double), 0), 0.0) AS quarantine_rate FROM ${Database}.daily_quality WHERE dt = {}', $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": "$.qualityQuery",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "GetQualityResult"
+    },
+    "GetQualityResult": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:getQueryResults",
+      "Parameters": {
+        "QueryExecutionId.$": "$.qualityQuery.QueryExecution.QueryExecutionId"
+      },
+      "ResultPath": "$.qualityResult",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "ParseQuality"
+    },
+    "ParseQuality": {
+      "Type": "Pass",
+      "Parameters": {
+        "report_date.$": "$.report_date",
+        "date_sql.$": "$.date_sql",
+        "dt_sql.$": "$.dt_sql",
+        "quality": {
+          "good_events.$": "States.StringToJson($.qualityResult.ResultSet.Rows[1].Data[0].VarCharValue)",
+          "quarantine_rate.$": "States.StringToJson($.qualityResult.ResultSet.Rows[1].Data[1].VarCharValue)"
+        }
+      },
+      "Next": "QualityGate"
+    },
+    "QualityGate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.quality.good_events",
+              "NumericGreaterThan": 0
+            },
+            {
+              "Variable": "$.quality.quarantine_rate",
+              "NumericLessThanEquals": ${MaxQuarantineRate}
+            }
+          ],
+          "Next": "DeleteStoreSummary"
+        }
+      ],
+      "Default": "NotifyQualityFailure"
+    },
+    "NotifyQualityFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${AlertTopicArn}",
+        "Subject": "Daily batch blocked by data quality check",
+        "Message.$": "States.Format('Report date {} failed the quality gate: good_events={}, quarantine_rate={}. Summary tables were NOT updated.', $.report_date, $.quality.good_events, $.quality.quarantine_rate)"
+      },
+      "ResultPath": null,
+      "Next": "FailQuality"
+    },
+    "FailQuality": {
+      "Type": "Fail",
+      "Error": "DataQualityGateFailed",
+      "Cause": "Quality gate failed; see the alert notification."
+    },
+    "DeleteStoreSummary": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('DELETE FROM ${Database}.daily_store_summary WHERE dt = {}', $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "InsertStoreSummary"
+    },
+    "InsertStoreSummary": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('INSERT INTO ${Database}.daily_store_summary WITH events AS (SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY event_id ORDER BY ingest_ts) AS rn FROM ${Database}.enriched_events WHERE dt = {}) d WHERE rn = 1) SELECT {} AS dt, z.store_id, count(*) AS zone_events, count(DISTINCT e.customer_id) AS unique_customers, count(DISTINCT CASE WHEN e.marketing_opt_in THEN e.customer_id END) AS opted_in_customers, count(DISTINCT e.tower_id) AS towers_seen FROM events e CROSS JOIN UNNEST(e.zone_store_ids) AS z(store_id) GROUP BY z.store_id', $.dt_sql, $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "DeleteSegmentSummary"
+    },
+    "DeleteSegmentSummary": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('DELETE FROM ${Database}.daily_segment_summary WHERE dt = {}', $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "InsertSegmentSummary"
+    },
+    "InsertSegmentSummary": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {
+        "QueryString.$": "States.Format('INSERT INTO ${Database}.daily_segment_summary WITH events AS (SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY event_id ORDER BY ingest_ts) AS rn FROM ${Database}.enriched_events WHERE dt = {}) d WHERE rn = 1) SELECT {} AS dt, segment, count(*) AS events, count_if(in_zone) AS zone_events, count(DISTINCT customer_id) AS unique_customers FROM events GROUP BY segment', $.dt_sql, $.date_sql)",
+        "WorkGroup": "${WorkGroup}"
+      },
+      "TimeoutSeconds": 900,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Athena.TooManyRequestsException",
+            "Athena.InternalServerException"
+          ],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "Done"
+    },
+    "Done": {
+      "Type": "Succeed"
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${AlertTopicArn}",
+        "Subject": "Daily batch failed",
+        "Message.$": "States.Format('Daily batch execution {} failed: {}', $$.Execution.Name, States.JsonToString($.error))"
+      },
+      "ResultPath": null,
+      "Next": "FailRun"
+    },
+    "FailRun": {
+      "Type": "Fail",
+      "Error": "BatchFailed",
+      "Cause": "A step failed; see the alert notification and execution history."
+    }
+  }
+}

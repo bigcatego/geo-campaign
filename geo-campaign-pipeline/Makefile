@@ -2,15 +2,18 @@ ENV        ?= dev
 STACK      ?= geo-campaign-$(ENV)
 REGION     ?= us-east-1
 JOB        ?= geo-campaign-$(ENV)-streaming
+ENV_WG     ?= geo-campaign-$(ENV)
+ENV_DB     ?= geo_campaign_$(ENV)
 export PYTHONPATH := src
 export AWS_PAGER :=
+DATE       ?= $(shell date -u +%F)
 
 # stack_output,<OutputKey>: read a CloudFormation output of the deployed stack
 stack_output = $(shell aws cloudformation describe-stacks --stack-name $(STACK) --region $(REGION) \
   --query "Stacks[0].Outputs[?OutputKey=='$(1)'].OutputValue" --output text)
 
 .PHONY: install install-spark data lint test validate simulate-dry deploy upload-script \
-  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq teardown
+  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq batch-run batch-status batch-results teardown
 
 install:            ## install dev dependencies
 	pip install -r requirements-dev.txt
@@ -79,6 +82,20 @@ lambda-logs:        ## follow the campaign Lambda logs
 dlq:                ## messages waiting in the dead-letter queue (should be 0)
 	aws sqs get-queue-attributes --queue-url $(call stack_output,CampaignDlqUrl) --region $(REGION) \
 	  --attribute-names ApproximateNumberOfMessages --query Attributes --output text
+
+batch-run:          ## run the daily batch for DATE (default: today UTC), e.g. make batch-run DATE=2026-12-17
+	aws stepfunctions start-execution --region $(REGION) --state-machine-arn $(call stack_output,BatchStateMachineArn) \
+	  --input '{"report_date":"$(DATE)"}' --query executionArn --output text
+
+batch-status:       ## last 3 batch executions
+	aws stepfunctions list-executions --region $(REGION) --state-machine-arn $(call stack_output,BatchStateMachineArn) \
+	  --max-results 3 --query "executions[].{name:name,status:status,started:startDate,stopped:stopDate}" --output yaml
+
+batch-results:      ## show the summary tables for DATE
+	@for Q in "SELECT * FROM daily_quality WHERE dt = DATE '$(DATE)'" \
+	  "SELECT * FROM daily_store_summary WHERE dt = DATE '$(DATE)' ORDER BY zone_events DESC" \
+	  "SELECT * FROM daily_segment_summary WHERE dt = DATE '$(DATE)' ORDER BY events DESC"; do \
+	  echo; echo "> $$Q"; python -m geo_campaign.athena_query --region $(REGION) --workgroup $(ENV_WG) --database $(ENV_DB) "$$Q"; done
 
 teardown: glue-stop ## stop the job, empty the bucket, delete the stack
 	aws s3 rm s3://$(call stack_output,DataLakeBucketName) --recursive --region $(REGION)

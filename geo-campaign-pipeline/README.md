@@ -4,7 +4,7 @@ A serverless-first AWS pipeline that ingests simulated telecom events, flags cus
 who connect to towers near a store, and triggers a (simulated) campaign offer in near
 real time. A scheduled batch job builds daily summary tables.
 
-> **Status:** Phase 3 of 7 (campaign trigger). See the [roadmap](#roadmap).
+> **Status:** Phase 4 of 7 (daily batch). See the [roadmap](#roadmap).
 
 ## Architecture
 
@@ -29,6 +29,7 @@ EventBridge Scheduler -> Step Functions -> Athena -> S3 summaries (daily)
 | DynamoDB conditional write for dedup | One mechanism handles dedup and campaign trigger ([ADR 0001](docs/adr/0001-dedup-with-conditional-writes.md)) |
 | Broadcast joins, reference data reloaded per micro-batch | Small dimensions: no shuffle, and reference updates need no restart |
 | Offers keyed by triggering event, hourly notification cap, DLQ | Stream delivery is at-least-once; protects inboxes and cost ([ADR 0003](docs/adr/0003-offer-idempotency-and-notification-cap.md)) |
+| Athena partition projection, Iceberg summaries rebuilt per day | No crawler, queryable immediately; re-runs and backfills never duplicate rows |
 | Hashed MSISDN, marketing opt-in flag | No raw phone numbers in the pipeline; only opted-in customers are targeted |
 | Single KMS key, S3 TLS-only policy, public access blocked | Encryption at rest and in transit by default |
 | S3 lifecycle rules | Caps storage cost for a portfolio account |
@@ -66,6 +67,23 @@ Real notifications are capped (`MaxNotificationsPerHour`, default 20) so a busy 
 The job starts at `latest`, so start it before the simulator. Parameters (`StartingPosition`,
 `DedupTtlHours`, `BatchWindowSize`) are set in `template.yaml`.
 
+## Daily batch
+
+EventBridge Scheduler starts a Step Functions workflow at 00:30 UTC (disabled by default;
+set `BatchScheduleState=ENABLED` to turn it on). It builds Iceberg summary tables with Athena
+and is safe to re-run for any day ([ADR 0004](docs/adr/0004-daily-batch-design.md)).
+
+```bash
+make deploy ENV=dev
+make batch-run ENV=dev DATE=2026-12-17     # any day that has data in enriched/
+make batch-status ENV=dev                  # SUCCEEDED, or FAILED / quality-gate alert
+make batch-results ENV=dev DATE=2026-12-17 # quality row, per-store and per-segment summaries
+```
+
+Flow: resolve date, create tables if missing, compute the day's quality row, **stop and
+alert if there is no data or too much was quarantined**, otherwise rebuild the store and
+segment summaries (delete + insert per day, deduplicated by `event_id`).
+
 ## Event contract
 
 ```json
@@ -89,7 +107,7 @@ additions cost cents at this volume.
 - [x] **Phase 1** Foundation: SAM template, reference data, simulator, tests, CI lint/test
 - [x] **Phase 2** Glue Streaming job (validation, joins, geofence, S3 + DynamoDB sinks) ([ADR 0002](docs/adr/0002-glue-streaming-design.md))
 - [x] **Phase 3** Campaign trigger (DynamoDB Streams, Lambda, SNS, DLQ)
-- [ ] **Phase 4** Daily batch (EventBridge, Step Functions, Athena)
+- [x] **Phase 4** Daily batch (EventBridge, Step Functions, Athena, Iceberg summaries)
 - [ ] **Phase 5** Observability and security hardening
 - [ ] **Phase 6** CD with GitHub Actions + OIDC
 - [ ] **Phase 7** Architecture diagram, cost table, demo

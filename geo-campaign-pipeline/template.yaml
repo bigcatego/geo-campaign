@@ -3,7 +3,8 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
   Real-time location-based campaign pipeline - Phase 1 foundation
   (KMS key, S3 data lake, Kinesis stream, DynamoDB flagged-customers table)
-  plus the Phase 2 Glue streaming job and the Phase 3 campaign trigger (Lambda, SNS).
+  plus the Phase 2 Glue streaming job the Phase 3 campaign trigger (Lambda, SNS) and the Phase 4 daily batch
+  (Step Functions, Athena, Glue Data Catalog).
 
 Parameters:
   Environment:
@@ -45,7 +46,24 @@ Parameters:
     MinValue: 0
     Description: Cap on real SNS notifications per hour; extra offers are recorded as SUPPRESSED_CAP.
 
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional. Receives daily-batch failure and data-quality alerts (confirm the subscription email).
+  QuarantineRateThreshold:
+    Type: Number
+    Default: 0.1
+    MinValue: 0
+    MaxValue: 1
+    Description: Daily batch is blocked if more than this fraction of the day's events were quarantined.
+  BatchScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: Daily 00:30 UTC schedule. Disabled by default so an idle stack raises no alerts.
+
 Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
   HasNotificationEmail: !Not [!Equals [!Ref NotificationEmail, '']]
   IsProd: !Equals [!Ref Environment, prod]
 
@@ -376,6 +394,294 @@ Resources:
               Filters:
                 - Pattern: '{"eventName": ["INSERT", "MODIFY"]}'
 
+  # ------------------------------------------------------- Phase 4: daily batch
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub 'geo_campaign_${Environment}'
+        Description: Tables over the pipeline data lake
+
+  # Partition projection: Athena computes partitions from the path, so there is no crawler
+  # and no MSCK REPAIR. Projection covers the 35 days around the 30-day lifecycle on enriched/.
+  EnrichedEventsTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabase
+      TableInput:
+        Name: enriched_events
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          EXTERNAL: 'TRUE'
+          projection.enabled: 'true'
+          projection.dt.type: date
+          projection.dt.format: yyyy-MM-dd
+          projection.dt.range: NOW-35DAYS,NOW
+          projection.dt.interval: '1'
+          projection.dt.interval.unit: DAYS
+          projection.hr.type: integer
+          projection.hr.range: 0,23
+          storage.location.template: !Sub 's3://${DataLakeBucket}/enriched/dt=${!dt}/hr=${!hr}/'
+        PartitionKeys:
+          - Name: dt
+            Type: string
+          - Name: hr
+            Type: int
+        StorageDescriptor:
+          Location: !Sub 's3://${DataLakeBucket}/enriched/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+          Columns:
+            - {Name: event_id, Type: string}
+            - {Name: customer_id, Type: string}
+            - {Name: tower_id, Type: string}
+            - {Name: event_type, Type: string}
+            - {Name: event_ts, Type: timestamp}
+            - {Name: ingest_ts, Type: timestamp}
+            - {Name: segment, Type: string}
+            - {Name: age_band, Type: string}
+            - {Name: marketing_opt_in, Type: boolean}
+            - {Name: in_zone, Type: boolean}
+            - {Name: zone_store_ids, Type: 'array<string>'}
+
+  QuarantineEventsTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref GlueDatabase
+      TableInput:
+        Name: quarantine_events
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          EXTERNAL: 'TRUE'
+          projection.enabled: 'true'
+          projection.dt.type: date
+          projection.dt.format: yyyy-MM-dd
+          projection.dt.range: NOW-35DAYS,NOW
+          projection.dt.interval: '1'
+          projection.dt.interval.unit: DAYS
+          storage.location.template: !Sub 's3://${DataLakeBucket}/quarantine/dt=${!dt}/'
+        PartitionKeys:
+          - Name: dt
+            Type: string
+        StorageDescriptor:
+          Location: !Sub 's3://${DataLakeBucket}/quarantine/'
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+          Columns:
+            - {Name: event_id, Type: string}
+            - {Name: customer_id, Type: string}
+            - {Name: tower_id, Type: string}
+            - {Name: event_type, Type: string}
+            - {Name: ts, Type: string}
+            - {Name: ingest_ts, Type: timestamp}
+            - {Name: reject_reason, Type: string}
+
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}'
+      RecursiveDeleteOption: true
+      State: ENABLED
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: 10737418240 # 10 GB: a runaway query cannot run up the bill
+        EngineVersion:
+          SelectedEngineVersion: 'Athena engine version 3'
+        ResultConfiguration:
+          OutputLocation: !Sub 's3://${DataLakeBucket}/athena-results/'
+          EncryptionConfiguration:
+            EncryptionOption: SSE_KMS
+            KmsKey: !GetAtt DataKey.Arn
+
+  BatchAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ProjectName}-${Environment}-batch-alerts'
+      KmsMasterKeyId: alias/aws/sns
+
+  BatchAlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref BatchAlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  BatchDatesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ProjectName}-${Environment}-batch-dates'
+      RetentionInDays: 14
+
+  BatchDatesFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: BatchDatesLogGroup
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-batch-dates'
+      Description: Resolves the report date and SQL literals for the daily batch
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: geo_campaign.batch_dates.handler
+      CodeUri: src/
+      MemorySize: 128
+      Timeout: 10
+
+  BatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/${ProjectName}-${Environment}-daily-batch'
+      RetentionInDays: 14
+
+  DailyBatchStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-daily-batch'
+      Type: STANDARD
+      DefinitionUri: statemachine/daily_batch.asl.json
+      DefinitionSubstitutions:
+        Database: !Ref GlueDatabase
+        Bucket: !Ref DataLakeBucket
+        WorkGroup: !Ref AthenaWorkGroup
+        BatchDatesFunctionArn: !GetAtt BatchDatesFunction.Arn
+        AlertTopicArn: !Ref BatchAlertTopic
+        MaxQuarantineRate: !Ref QuarantineRateThreshold
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt BatchLogGroup.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref BatchDatesFunction
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: RunAthenaQueries
+              Effect: Allow
+              Action:
+                - athena:StartQueryExecution
+                - athena:GetQueryExecution
+                - athena:GetQueryResults
+                - athena:StopQueryExecution
+                - athena:GetWorkGroup
+              Resource: !Sub 'arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${AthenaWorkGroup}'
+            - Sid: ReadAthenaDataCatalog
+              Effect: Allow
+              Action: athena:GetDataCatalog
+              Resource: !Sub 'arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:datacatalog/AwsDataCatalog'
+            # Log-delivery actions do not support resource-level permissions, so '*' is required.
+            - Sid: DeliverExecutionLogs
+              Effect: Allow
+              Action:
+                - logs:CreateLogDelivery
+                - logs:GetLogDelivery
+                - logs:UpdateLogDelivery
+                - logs:DeleteLogDelivery
+                - logs:ListLogDeliveries
+                - logs:PutResourcePolicy
+                - logs:DescribeResourcePolicies
+                - logs:DescribeLogGroups
+              Resource: '*'
+            - Sid: UseGlueCatalog
+              Effect: Allow
+              Action:
+                - glue:GetDatabase
+                - glue:GetDatabases
+                - glue:GetTable
+                - glue:GetTables
+                - glue:GetTableVersions
+                - glue:GetPartition
+                - glue:GetPartitions
+                - glue:BatchGetPartition
+                - glue:CreateTable
+                - glue:UpdateTable
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog'
+                - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}'
+                - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*'
+            - Sid: ListLakeBucket
+              Effect: Allow
+              Action:
+                - s3:ListBucket
+                - s3:ListBucketMultipartUploads
+                - s3:GetBucketLocation
+              Resource: !GetAtt DataLakeBucket.Arn
+            - Sid: ReadLakeData
+              Effect: Allow
+              Action: s3:GetObject
+              Resource:
+                - !Sub '${DataLakeBucket.Arn}/enriched/*'
+                - !Sub '${DataLakeBucket.Arn}/quarantine/*'
+            - Sid: WriteSummariesAndQueryResults
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+                - s3:DeleteObject
+                - s3:AbortMultipartUpload
+                - s3:ListMultipartUploadParts
+              Resource:
+                - !Sub '${DataLakeBucket.Arn}/summaries/*'
+                - !Sub '${DataLakeBucket.Arn}/athena-results/*'
+            - Sid: UseDataKey
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource: !GetAtt DataKey.Arn
+            - Sid: PublishAlerts
+              Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref BatchAlertTopic
+
+  BatchScheduleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+      Policies:
+        - PolicyName: start-daily-batch
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: !Ref DailyBatchStateMachine
+
+  BatchSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-daily-batch'
+      Description: Builds yesterday's summary tables at 00:30 UTC
+      ScheduleExpression: cron(30 0 * * ? *)
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: !Ref BatchScheduleState
+      Target:
+        Arn: !Ref DailyBatchStateMachine
+        RoleArn: !GetAtt BatchScheduleRole.Arn
+        Input: '{"run_time": "<aws.scheduler.scheduled-time>"}'
+
 Outputs:
   DataLakeBucketName:
     Value: !Ref DataLakeBucket
@@ -401,3 +707,11 @@ Outputs:
     Value: !Ref CampaignFunction
   CampaignDlqUrl:
     Value: !Ref CampaignDeadLetterQueue
+  BatchStateMachineArn:
+    Value: !Ref DailyBatchStateMachine
+  AthenaWorkGroupName:
+    Value: !Ref AthenaWorkGroup
+  GlueDatabaseName:
+    Value: !Ref GlueDatabase
+  BatchAlertTopicArn:
+    Value: !Ref BatchAlertTopic
