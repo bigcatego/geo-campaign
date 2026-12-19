@@ -1,7 +1,6 @@
 # Real-time location-based campaign pipeline
 
 
-
 A serverless-first AWS pipeline that ingests simulated telecom tower events, flags opted-in
 customers who connect to a tower near one of our stores, and sends a (simulated) offer in near
 real time, at most once per customer, store and time window.
