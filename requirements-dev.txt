@@ -1,5 +1,5 @@
 -r requirements.txt
-pytest>=8.0
+pytest>=9.2.0
 ruff>=0.5
 cfn-lint>=1.0
 duckdb>=1.0
