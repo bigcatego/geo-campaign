@@ -1,0 +1,470 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  One-time CI/CD bootstrap: lets GitHub Actions deploy this project without stored AWS keys.
+  GitHub assumes a role through OIDC; that role can only run CloudFormation, and CloudFormation
+  uses a separate service role limited to this project's resource names.
+  Deploy once per environment (shared resources only with the first one).
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: bigcatego/geo-campaign
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+    Description: owner/repo. The only repository allowed to assume these roles.
+  ProjectName:
+    Type: String
+    Default: geo-campaign
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  CreateSharedResources:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: 'true for the first environment you bootstrap (artifact bucket, plan role, OIDC provider). false for later ones.'
+  CreateOidcProvider:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Set false if this account already has the token.actions.githubusercontent.com provider (only one is allowed).
+
+Conditions:
+  CreateShared: !Equals [!Ref CreateSharedResources, 'true']
+  CreateProvider: !And
+    - !Equals [!Ref CreateSharedResources, 'true']
+    - !Equals [!Ref CreateOidcProvider, 'true']
+
+Resources:
+  # ------------------------------------------------------------------ shared resources
+  OidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateShared
+    Properties:
+      BucketName: !Sub '${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDeployArtifacts
+            Status: Enabled
+            ExpirationInDays: 30
+          - Id: AbortStaleUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 2
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: CreateShared
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt ArtifactBucket.Arn
+              - !Sub '${ArtifactBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  # Pull requests: read-only preview of what a deploy would change (never executes anything).
+  PlanRole:
+    Type: AWS::IAM::Role
+    Condition: CreateShared
+    Properties:
+      RoleName: !Sub '${ProjectName}-github-plan'
+      Description: GitHub Actions pull-request change-set previews (read-only)
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref OidcProvider
+                - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepo}:pull_request'
+      Policies:
+        - PolicyName: preview-change-sets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: PreviewChangeSets
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ProjectName}-*/*'
+              - Sid: UseSamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31'
+              - Sid: UploadPreviewArtifacts
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub '${ArtifactBucket.Arn}/pr/*'
+              - Sid: LocateArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt ArtifactBucket.Arn
+
+  # ----------------------------------------------------------------- per environment
+  # CloudFormation acts through this role, so GitHub itself never holds resource permissions.
+  # Resource access is limited by name to <project>-<environment>-*.
+  CfnServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-cfn-${Environment}'
+      Description: !Sub 'CloudFormation service role for the ${Environment} stack'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+      Policies:
+        - PolicyName: manage-stack-resources
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ManageStackRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListRoleTags
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-${Environment}-*'
+              - Sid: AttachOnlyApprovedManagedPolicies
+                Effect: Allow
+                Action:
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-${Environment}-*'
+                Condition:
+                  ArnLike:
+                    'iam:PolicyARN':
+                      - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSGlueServiceRole'
+                      - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambda*'
+              - Sid: PassStackRolesToServices
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-${Environment}-*'
+                Condition:
+                  StringEquals:
+                    'iam:PassedToService':
+                      - glue.amazonaws.com
+                      - lambda.amazonaws.com
+                      - states.amazonaws.com
+                      - scheduler.amazonaws.com
+                      - events.amazonaws.com
+              - Sid: CreateKeys
+                Effect: Allow
+                Action: kms:CreateKey
+                Resource: '*' # a key id does not exist yet, so creation cannot be scoped
+              - Sid: ManageAndUseKeys
+                Effect: Allow
+                Action:
+                  - kms:DescribeKey
+                  - kms:EnableKeyRotation
+                  - kms:GetKeyRotationStatus
+                  - kms:GetKeyPolicy
+                  - kms:PutKeyPolicy
+                  - kms:TagResource
+                  - kms:UntagResource
+                  - kms:ListResourceTags
+                  - kms:ScheduleKeyDeletion
+                  - kms:CancelKeyDeletion
+                  - kms:CreateGrant
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:GenerateDataKey*
+                  - kms:ReEncrypt*
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+              - Sid: ManageKeyAlias
+                Effect: Allow
+                Action:
+                  - kms:CreateAlias
+                  - kms:DeleteAlias
+                  - kms:UpdateAlias
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectName}-${Environment}'
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+              - Sid: LakeBucket
+                Effect: Allow
+                Action: 's3:*'
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-${Environment}-lake-*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-${Environment}-lake-*/*'
+              - Sid: ReadDeployArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}/*'
+              - Sid: Kinesis
+                Effect: Allow
+                Action: 'kinesis:*'
+                Resource: !Sub 'arn:${AWS::Partition}:kinesis:${AWS::Region}:${AWS::AccountId}:stream/${ProjectName}-${Environment}-*'
+              - Sid: DynamoDb
+                Effect: Allow
+                Action: 'dynamodb:*'
+                Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${Environment}-*'
+              - Sid: Lambda
+                Effect: Allow
+                Action: 'lambda:*'
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ProjectName}-${Environment}-*'
+              - Sid: LambdaEventSourceMappings
+                Effect: Allow
+                Action:
+                  - lambda:CreateEventSourceMapping
+                  - lambda:UpdateEventSourceMapping
+                  - lambda:DeleteEventSourceMapping
+                  - lambda:GetEventSourceMapping
+                  - lambda:ListEventSourceMappings
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                Resource: '*' # mappings have generated ids, so they cannot be scoped by name
+              - Sid: Sns
+                Effect: Allow
+                Action: 'sns:*'
+                Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${ProjectName}-${Environment}-*'
+              - Sid: Sqs
+                Effect: Allow
+                Action: 'sqs:*'
+                Resource: !Sub 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${ProjectName}-${Environment}-*'
+              - Sid: LogGroups
+                Effect: Allow
+                Action: 'logs:*'
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-${Environment}-*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-${Environment}-*:*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/states/${ProjectName}-${Environment}-*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/states/${ProjectName}-${Environment}-*:*'
+              - Sid: StateMachineLogDelivery
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: '*' # these actions do not support resource-level permissions
+              - Sid: StepFunctions
+                Effect: Allow
+                Action: 'states:*'
+                Resource: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${ProjectName}-${Environment}-*'
+              - Sid: Glue
+                Effect: Allow
+                Action: 'glue:*'
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog'
+                  - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/geo_campaign_${Environment}'
+                  - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/geo_campaign_${Environment}/*'
+                  - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/${ProjectName}-${Environment}-*'
+              - Sid: Athena
+                Effect: Allow
+                Action: 'athena:*'
+                Resource: !Sub 'arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${ProjectName}-${Environment}'
+              - Sid: EventRules
+                Effect: Allow
+                Action: 'events:*'
+                Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${ProjectName}-${Environment}-*'
+              - Sid: Schedules
+                Effect: Allow
+                Action: 'scheduler:*'
+                Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/${ProjectName}-${Environment}-*'
+              - Sid: Alarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${ProjectName}-${Environment}-*'
+              - Sid: DescribeAlarms
+                Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: '*' # no resource-level permissions for this action
+              - Sid: Dashboard
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutDashboard
+                  - cloudwatch:DeleteDashboards
+                  - cloudwatch:GetDashboard
+                Resource: !Sub 'arn:${AWS::Partition}:cloudwatch::${AWS::AccountId}:dashboard/${ProjectName}-${Environment}'
+              - Sid: Budgets
+                Effect: Allow
+                Action:
+                  - budgets:ModifyBudget
+                  - budgets:ViewBudget
+                  - budgets:TagResource
+                  - budgets:UntagResource
+                Resource: !Sub 'arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${ProjectName}-${Environment}-*'
+
+  # GitHub's deploy role: may run CloudFormation on this environment's stack, upload the
+  # deploy artifacts and the Glue script, and run the read-only smoke tests. Nothing else.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-github-deploy-${Environment}'
+      Description: !Sub 'GitHub Actions deploys to ${Environment} (environment-protected)'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref OidcProvider
+                - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepo}:environment:${Environment}'
+      Policies:
+        - PolicyName: deploy-through-cloudformation
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: RunStackDeployments
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ProjectName}-${Environment}/*'
+              - Sid: UseSamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31'
+              - Sid: HandOverToServiceRoleOnly
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CfnServiceRole.Arn
+                Condition:
+                  StringEquals:
+                    'iam:PassedToService': cloudformation.amazonaws.com
+              - Sid: DeployArtifacts
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}/${Environment}/*'
+              - Sid: LocateArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}'
+              - Sid: UploadGlueScript
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-${Environment}-lake-*/glue-scripts/*'
+              - Sid: EncryptGlueScript
+                Effect: Allow
+                Action:
+                  - kms:GenerateDataKey
+                  - kms:Decrypt
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  ForAnyValue:StringEquals:
+                    'kms:ResourceAliases': !Sub 'alias/${ProjectName}-${Environment}'
+              - Sid: SmokeTestReadOnly
+                Effect: Allow
+                Action:
+                  - kinesis:DescribeStreamSummary
+                  - states:DescribeStateMachine
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:kinesis:${AWS::Region}:${AWS::AccountId}:stream/${ProjectName}-${Environment}-*'
+                  - !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${ProjectName}-${Environment}-*'
+              - Sid: SmokeTestWatchdog
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ProjectName}-${Environment}-glue-watchdog'
+              - Sid: SmokeTestAlarms
+                Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: '*' # no resource-level permissions for this action
+
+Outputs:
+  DeployRoleArn:
+    Description: GitHub environment variable AWS_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn
+  CfnServiceRoleArn:
+    Description: GitHub environment variable CFN_ROLE_ARN
+    Value: !GetAtt CfnServiceRole.Arn
+  ArtifactBucketName:
+    Description: GitHub repository variable ARTIFACT_BUCKET
+    Value: !Sub '${ProjectName}-artifacts-${AWS::AccountId}-${AWS::Region}'
+  PlanRoleArn:
+    Condition: CreateShared
+    Description: GitHub repository variable PLAN_ROLE_ARN
+    Value: !GetAtt PlanRole.Arn

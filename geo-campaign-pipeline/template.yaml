@@ -62,6 +62,17 @@ Parameters:
     AllowedValues: [ENABLED, DISABLED]
     Description: Daily 00:30 UTC schedule. Disabled by default so an idle stack raises no alerts.
 
+  MaxStreamingHours:
+    Type: Number
+    Default: 4
+    MinValue: 0.5
+    Description: A Glue streaming run older than this is stopped automatically (cost guard).
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 25
+    MinValue: 1
+    Description: Account-wide monthly cost budget. Alerts at 80% actual and 100% forecast.
+
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
   HasNotificationEmail: !Not [!Equals [!Ref NotificationEmail, '']]
@@ -84,6 +95,22 @@ Resources:
               AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
             Action: 'kms:*'
             Resource: '*'
+          # Alarms, EventBridge and Budgets cannot use the AWS-managed SNS key, so the alert
+          # topic is encrypted with this key and these services are allowed to use it.
+          - Sid: AllowAlertPublishers
+            Effect: Allow
+            Principal:
+              Service:
+                - cloudwatch.amazonaws.com
+                - events.amazonaws.com
+                - budgets.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
 
   DataKeyAlias:
     Type: AWS::KMS::Alias
@@ -283,6 +310,7 @@ Resources:
         '--STARTING_POSITION': !Ref StartingPosition
         '--DEDUP_TTL_HOURS': !Ref DedupTtlHours
         '--WINDOW_SIZE': !Ref BatchWindowSize
+        '--ENVIRONMENT': !Ref Environment
 
   # ------------------------------------------------------------ Campaign trigger
   OffersTable:
@@ -506,8 +534,8 @@ Resources:
   BatchAlertTopic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: !Sub '${ProjectName}-${Environment}-batch-alerts'
-      KmsMasterKeyId: alias/aws/sns
+      TopicName: !Sub '${ProjectName}-${Environment}-batch-alerts' # all operational alerts
+      KmsMasterKeyId: !GetAtt DataKey.Arn
 
   BatchAlertEmailSubscription:
     Type: AWS::SNS::Subscription
@@ -682,6 +710,488 @@ Resources:
         RoleArn: !GetAtt BatchScheduleRole.Arn
         Input: '{"run_time": "<aws.scheduler.scheduled-time>"}'
 
+  # ------------------------------------------- Phase 5: observability and cost control
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref BatchAlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowAccountPublishers
+            Effect: Allow
+            Principal:
+              AWS: '*'
+            Action: sns:Publish
+            Resource: !Ref BatchAlertTopic
+            Condition:
+              StringEquals:
+                'AWS:SourceOwner': !Ref AWS::AccountId
+          - Sid: AllowEventsAndBudgets
+            Effect: Allow
+            Principal:
+              Service:
+                - events.amazonaws.com
+                - budgets.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref BatchAlertTopic
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+
+  GlueWatchdogLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ProjectName}-${Environment}-glue-watchdog'
+      RetentionInDays: 14
+
+  GlueWatchdogFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: GlueWatchdogLogGroup
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-glue-watchdog'
+      Description: Stops Glue streaming runs older than MaxStreamingHours (cost guard)
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: geo_campaign.glue_watchdog.handler
+      CodeUri: src/
+      MemorySize: 128
+      Timeout: 30
+      Environment:
+        Variables:
+          JOB_NAME: !Ref StreamingJob
+          TOPIC_ARN: !Ref BatchAlertTopic
+          MAX_HOURS: !Ref MaxStreamingHours
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: StopOnlyTheStreamingJob
+              Effect: Allow
+              Action:
+                - glue:GetJobRuns
+                - glue:BatchStopJobRun
+              Resource: !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/${StreamingJob}'
+            - Sid: PublishAlert
+              Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref BatchAlertTopic
+            - Sid: UseDataKey
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+              Resource: !GetAtt DataKey.Arn
+      Events:
+        EveryFifteenMinutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+
+  GlueJobFailedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-glue-job-failed'
+      Description: Alert when the streaming job fails, times out or errors
+      State: ENABLED
+      EventPattern:
+        source: [aws.glue]
+        detail-type: [Glue Job State Change]
+        detail:
+          jobName: [!Ref StreamingJob]
+          state: [FAILED, TIMEOUT, ERROR]
+      Targets:
+        - Id: alert-topic
+          Arn: !Ref BatchAlertTopic
+          InputTransformer:
+            InputPathsMap:
+              job: $.detail.jobName
+              state: $.detail.state
+              message: $.detail.message
+            InputTemplate: '"Glue job <job> is <state>: <message>"'
+
+  CampaignErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-campaign-lambda-errors'
+      AlarmDescription: The campaign Lambda raised errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CampaignFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref BatchAlertTopic
+
+  CampaignDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-campaign-dlq-not-empty'
+      AlarmDescription: Flagged customers failed all retries and are waiting in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt CampaignDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref BatchAlertTopic
+
+  StreamLagAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-stream-consumer-lag'
+      AlarmDescription: The streaming job is more than 5 minutes behind the Kinesis stream
+      Namespace: AWS/Kinesis
+      MetricName: GetRecords.IteratorAgeMilliseconds
+      Dimensions:
+        - Name: StreamName
+          Value: !Ref EventStream
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 300000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching # no reads at all means the job is stopped, not lagging
+      AlarmActions:
+        - !Ref BatchAlertTopic
+
+  QuarantineRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-quarantine-rate-high'
+      AlarmDescription: Too many events are failing validation (same threshold as the daily batch gate)
+      EvaluationPeriods: 2
+      Threshold: !Ref QuarantineRateThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Metrics:
+        - Id: rate
+          Label: QuarantineRate
+          ReturnData: true
+          Expression: IF(total > 100, bad / total, 0)
+        - Id: bad
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Sum
+            Metric:
+              Namespace: GeoCampaign/Streaming
+              MetricName: Quarantined
+              Dimensions:
+                - Name: Environment
+                  Value: !Ref Environment
+        - Id: total
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Sum
+            Metric:
+              Namespace: GeoCampaign/Streaming
+              MetricName: EventsIn
+              Dimensions:
+                - Name: Environment
+                  Value: !Ref Environment
+      AlarmActions:
+        - !Ref BatchAlertTopic
+
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: AlertTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: !Sub '${ProjectName}-${Environment}-monthly-cost'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BatchAlertTopic
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BatchAlertTopic
+
+  OpsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub '${ProjectName}-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "AWS/Kinesis",
+                    "IncomingRecords",
+                    "StreamName",
+                    "${EventStream}"
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Kinesis: records in",
+                "period": 60,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "AWS/Kinesis",
+                    "GetRecords.IteratorAgeMilliseconds",
+                    "StreamName",
+                    "${EventStream}",
+                    {
+                      "stat": "Maximum"
+                    }
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Kinesis: consumer lag (iterator age, ms)",
+                "period": 60,
+                "stat": "Maximum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 6,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "GeoCampaign/Streaming",
+                    "EventsIn",
+                    "Environment",
+                    "${Environment}"
+                  ],
+                  [
+                    "GeoCampaign/Streaming",
+                    "Good",
+                    "Environment",
+                    "${Environment}"
+                  ],
+                  [
+                    "GeoCampaign/Streaming",
+                    "Quarantined",
+                    "Environment",
+                    "${Environment}"
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Streaming job: events per batch window",
+                "period": 60,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 6,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "GeoCampaign/Streaming",
+                    "Quarantined",
+                    "Environment",
+                    "${Environment}",
+                    {
+                      "id": "m1",
+                      "visible": false
+                    }
+                  ],
+                  [
+                    ".",
+                    "EventsIn",
+                    ".",
+                    ".",
+                    {
+                      "id": "m2",
+                      "visible": false
+                    }
+                  ],
+                  [
+                    {
+                      "expression": "IF(m2 > 0, 100 * m1 / m2, 0)",
+                      "label": "Quarantine %",
+                      "id": "e1"
+                    }
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Quarantine rate (%)",
+                "period": 60,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 12,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "GeoCampaign/Streaming",
+                    "FlagsNew",
+                    "Environment",
+                    "${Environment}"
+                  ],
+                  [
+                    "GeoCampaign/Streaming",
+                    "FlagsDuplicate",
+                    "Environment",
+                    "${Environment}"
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Campaign flags: new vs duplicate",
+                "period": 60,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 12,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "AWS/Lambda",
+                    "Invocations",
+                    "FunctionName",
+                    "${CampaignFunction}"
+                  ],
+                  [
+                    "AWS/Lambda",
+                    "Errors",
+                    "FunctionName",
+                    "${CampaignFunction}"
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Campaign Lambda",
+                "period": 60,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 18,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "AWS/SQS",
+                    "ApproximateNumberOfMessagesVisible",
+                    "QueueName",
+                    "${CampaignDeadLetterQueue.QueueName}",
+                    {
+                      "stat": "Maximum"
+                    }
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Dead-letter queue depth",
+                "period": 60,
+                "stat": "Maximum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 18,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [
+                    "AWS/States",
+                    "ExecutionsStarted",
+                    "StateMachineArn",
+                    "${DailyBatchStateMachine}"
+                  ],
+                  [
+                    "AWS/States",
+                    "ExecutionsSucceeded",
+                    "StateMachineArn",
+                    "${DailyBatchStateMachine}"
+                  ],
+                  [
+                    "AWS/States",
+                    "ExecutionsFailed",
+                    "StateMachineArn",
+                    "${DailyBatchStateMachine}"
+                  ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Daily batch executions",
+                "period": 300,
+                "stat": "Sum"
+              }
+            }
+          ]
+        }
+
 Outputs:
   DataLakeBucketName:
     Value: !Ref DataLakeBucket
@@ -715,3 +1225,9 @@ Outputs:
     Value: !Ref GlueDatabase
   BatchAlertTopicArn:
     Value: !Ref BatchAlertTopic
+  DashboardName:
+    Value: !Ref OpsDashboard
+  DashboardUrl:
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${OpsDashboard}'
+  WatchdogFunctionName:
+    Value: !Ref GlueWatchdogFunction

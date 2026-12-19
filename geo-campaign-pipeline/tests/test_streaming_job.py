@@ -71,6 +71,50 @@ def test_datetime_timestamps_are_iso_formatted():
 
 # ---------------------------------------------------------------- Spark transform (local)
 
+# ------------------------------------------------------------------------ health metrics
+
+
+class FakeCloudWatch:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def put_metric_data(self, **kwargs):
+        if self.fail:
+            raise RuntimeError("throttled")
+        self.calls.append(kwargs)
+
+
+STATS = {
+    "batch_id": 3,
+    "events_in": 200,
+    "good": 196,
+    "quarantined": 4,
+    "flags_new": 7,
+    "flags_duplicate": 30,
+}
+
+
+def test_publish_metrics_sends_every_batch_figure():
+    client = FakeCloudWatch()
+    job.publish_metrics(STATS, "dev", client=client)
+    call = client.calls[0]
+    assert call["Namespace"] == "GeoCampaign/Streaming"
+    values = {m["MetricName"]: m["Value"] for m in call["MetricData"]}
+    assert values == {
+        "EventsIn": 200.0,
+        "Good": 196.0,
+        "Quarantined": 4.0,
+        "FlagsNew": 7.0,
+        "FlagsDuplicate": 30.0,
+    }
+    assert call["MetricData"][0]["Dimensions"] == [{"Name": "Environment", "Value": "dev"}]
+
+
+def test_metrics_failure_never_breaks_the_batch(capsys):
+    job.publish_metrics(STATS, "dev", client=FakeCloudWatch(fail=True))  # must not raise
+    assert "metrics_publish_failed" in capsys.readouterr().out
+
+
 pyspark = pytest.importorskip("pyspark", reason="pip install -r requirements-spark.txt")
 
 EVENT_DDL = (

@@ -1,0 +1,37 @@
+name: Deploy
+
+# dev: automatically on every merge to main (after the same checks as CI).
+# prod: only by hand (Actions > Deploy > Run workflow > prod), and the 'prod' environment
+#       should require a reviewer, so nothing reaches prod without a person approving it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+
+  deploy-dev:
+    needs: validate
+    if: github.event_name == 'push' || inputs.environment == 'dev'
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: dev
+
+  deploy-prod:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'prod'
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: prod

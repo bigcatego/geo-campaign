@@ -6,6 +6,9 @@ ENV_WG     ?= geo-campaign-$(ENV)
 ENV_DB     ?= geo_campaign_$(ENV)
 export PYTHONPATH := src
 export AWS_PAGER :=
+GITHUB_REPO      ?= bigcatego/geo-campaign
+BOOTSTRAP_PARAMS ?=
+PARAMS     ?=
 DATE       ?= $(shell date -u +%F)
 
 # stack_output,<OutputKey>: read a CloudFormation output of the deployed stack
@@ -13,7 +16,7 @@ stack_output = $(shell aws cloudformation describe-stacks --stack-name $(STACK) 
   --query "Stacks[0].Outputs[?OutputKey=='$(1)'].OutputValue" --output text)
 
 .PHONY: install install-spark data lint test validate simulate-dry deploy upload-script \
-  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq batch-run batch-status batch-results teardown
+  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq batch-run batch-status batch-results teardown alarms dashboard-url watchdog-run bootstrap-cicd cicd-outputs smoke-test
 
 install:            ## install dev dependencies
 	pip install -r requirements-dev.txt
@@ -25,7 +28,7 @@ data:               ## generate synthetic reference data locally
 	python -m geo_campaign.reference_data --out data/reference
 
 lint:
-	ruff check . && ruff format --check . && cfn-lint template.yaml
+	ruff check . && ruff format --check . && cfn-lint template.yaml bootstrap/github-oidc.yaml
 
 test:
 	pytest -q
@@ -35,12 +38,12 @@ validate: lint test ## everything CI runs
 simulate-dry: data  ## print events without touching AWS
 	python -m geo_campaign.simulator --dry-run --duration 5 --rate 5
 
-deploy:             ## deploy the stack (optional: EMAIL=you@example.com), then upload the Glue script
+deploy:             ## deploy (optional: EMAIL=you@example.com PARAMS="MonthlyBudgetUsd=10"), then upload the Glue script
 	@# No `sam build`: nothing to compile, and it would demand a local Python matching the Lambda runtime.
 	@# --template-file is explicit so a stale .aws-sam/build template is never deployed.
 	sam deploy --template-file template.yaml --stack-name $(STACK) --region $(REGION) \
 	  --capabilities CAPABILITY_IAM --resolve-s3 --no-fail-on-empty-changeset \
-	  --parameter-overrides Environment=$(ENV) $(if $(EMAIL),NotificationEmail=$(EMAIL))
+	  --parameter-overrides Environment=$(ENV) $(if $(EMAIL),NotificationEmail=$(EMAIL) AlertEmail=$(EMAIL)) $(PARAMS)
 	$(MAKE) upload-script ENV=$(ENV) REGION=$(REGION)
 
 upload-script:      ## push glue/streaming_job.py to the data lake
@@ -96,6 +99,29 @@ batch-results:      ## show the summary tables for DATE
 	  "SELECT * FROM daily_store_summary WHERE dt = DATE '$(DATE)' ORDER BY zone_events DESC" \
 	  "SELECT * FROM daily_segment_summary WHERE dt = DATE '$(DATE)' ORDER BY events DESC"; do \
 	  echo; echo "> $$Q"; python -m geo_campaign.athena_query --region $(REGION) --workgroup $(ENV_WG) --database $(ENV_DB) "$$Q"; done
+
+alarms:             ## state of every alarm in this stack (OK / ALARM / INSUFFICIENT_DATA)
+	aws cloudwatch describe-alarms --region $(REGION) --alarm-name-prefix geo-campaign-$(ENV)- \
+	  --query "MetricAlarms[].{alarm:AlarmName,state:StateValue}" --output yaml
+
+dashboard-url:      ## print the CloudWatch dashboard URL
+	@echo $(call stack_output,DashboardUrl)
+
+watchdog-run:       ## run the Glue cost-guard now (stops streaming runs older than MaxStreamingHours)
+	aws lambda invoke --region $(REGION) --function-name $(call stack_output,WatchdogFunctionName) /tmp/watchdog.json >/dev/null && cat /tmp/watchdog.json && echo
+
+bootstrap-cicd:     ## one-time per environment (needs admin credentials): create the GitHub OIDC roles
+	aws cloudformation deploy --template-file bootstrap/github-oidc.yaml --stack-name geo-campaign-cicd-$(ENV) \
+	  --region $(REGION) --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+	  --parameter-overrides Environment=$(ENV) GitHubRepo=$(GITHUB_REPO) $(BOOTSTRAP_PARAMS)
+	@$(MAKE) --no-print-directory cicd-outputs ENV=$(ENV) REGION=$(REGION)
+
+cicd-outputs:       ## the values to store as GitHub variables (see docs/ci-cd-setup.md)
+	@aws cloudformation describe-stacks --stack-name geo-campaign-cicd-$(ENV) --region $(REGION) \
+	  --query "Stacks[0].Outputs[].[OutputKey,OutputValue]" --output text
+
+smoke-test:         ## run the post-deploy checks against the deployed stack
+	python -m geo_campaign.smoke_test --stack $(STACK) --region $(REGION)
 
 teardown: glue-stop ## stop the job, empty the bucket, delete the stack
 	aws s3 rm s3://$(call stack_output,DataLakeBucketName) --recursive --region $(REGION)

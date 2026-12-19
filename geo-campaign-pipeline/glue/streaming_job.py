@@ -172,6 +172,38 @@ def write_flags(flags, table_name, ttl_hours=24, client=None, now=None):
     return stats
 
 
+# -------------------------------------------------------------------------- Health metrics
+METRIC_NAMESPACE = "GeoCampaign/Streaming"
+METRIC_FIELDS = {
+    "events_in": "EventsIn",
+    "good": "Good",
+    "quarantined": "Quarantined",
+    "flags_new": "FlagsNew",
+    "flags_duplicate": "FlagsDuplicate",
+}
+
+
+def publish_metrics(batch_stats, environment, client=None):
+    """Per-batch health metrics for the dashboard and alarms. Never fails the batch."""
+    try:
+        client = client or boto3.client("cloudwatch")
+        dimensions = [{"Name": "Environment", "Value": environment}]
+        client.put_metric_data(
+            Namespace=METRIC_NAMESPACE,
+            MetricData=[
+                {
+                    "MetricName": metric,
+                    "Dimensions": dimensions,
+                    "Value": float(batch_stats[field]),
+                    "Unit": "Count",
+                }
+                for field, metric in METRIC_FIELDS.items()
+            ],
+        )
+    except Exception as exc:  # observability must never break the stream
+        print(json.dumps({"warning": "metrics_publish_failed", "error": str(exc)}), flush=True)
+
+
 # --------------------------------------------------------------------------- Glue wiring
 def load_reference(spark, bucket):
     """Reloaded every micro-batch (tiny CSVs) so reference updates need no job restart."""
@@ -182,7 +214,7 @@ def load_reference(spark, bucket):
     return read("customers"), read("towers"), read("tower_zones")
 
 
-def make_batch_processor(bucket, table_name, ttl_hours):
+def make_batch_processor(bucket, table_name, ttl_hours, environment):
     def process_batch(batch_df, batch_id):
         if batch_df.isEmpty():
             return
@@ -199,18 +231,17 @@ def make_batch_processor(bucket, table_name, ttl_hours):
         flags = [r.asDict() for r in extract_flags(good).collect()]
         stats = write_flags(flags, table_name, ttl_hours)
 
-        print(
-            json.dumps(
-                {
-                    "batch_id": batch_id,
-                    "events_in": events.count(),
-                    "good": good.count(),
-                    "quarantined": bad.count(),
-                    "flags_new": stats["new"],
-                    "flags_duplicate": stats["duplicate"],
-                }
-            )
-        )
+        batch_stats = {
+            "batch_id": batch_id,
+            "events_in": events.count(),
+            "good": good.count(),
+            "quarantined": bad.count(),
+            "flags_new": stats["new"],
+            "flags_duplicate": stats["duplicate"],
+        }
+        # stdout is block-buffered off a TTY; flush so CloudWatch sees the line now
+        print(json.dumps(batch_stats), flush=True)
+        publish_metrics(batch_stats, environment)
         good.unpersist()
         events.unpersist()
 
@@ -233,12 +264,14 @@ def main():
             "STARTING_POSITION",
             "DEDUP_TTL_HOURS",
             "WINDOW_SIZE",
+            "ENVIRONMENT",
         ],
     )
     glue = GlueContext(SparkContext())
     glue.spark_session.conf.set("spark.sql.session.timeZone", "UTC")
     job = Job(glue)
     job.init(args["JOB_NAME"], args)
+    print(json.dumps({"event": "job_started", "stream": args["STREAM_ARN"]}), flush=True)
 
     frame = glue.create_data_frame.from_options(
         connection_type="kinesis",
@@ -257,7 +290,10 @@ def main():
     glue.forEachBatch(
         frame=frame,
         batch_function=make_batch_processor(
-            args["DATA_BUCKET"], args["TABLE_NAME"], int(args["DEDUP_TTL_HOURS"])
+            args["DATA_BUCKET"],
+            args["TABLE_NAME"],
+            int(args["DEDUP_TTL_HOURS"]),
+            args["ENVIRONMENT"],
         ),
         options={
             "windowSize": args["WINDOW_SIZE"],

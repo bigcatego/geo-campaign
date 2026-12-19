@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # reused by the deploy workflow so main is validated before it is deployed
 
 permissions:
   contents: read
@@ -27,8 +28,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: docker://rhysd/actionlint:1.7.12
       - run: pip install -r requirements-dev.txt -r requirements-spark.txt
       - run: ruff check .
       - run: ruff format --check .
-      - run: cfn-lint template.yaml
+      - run: cfn-lint template.yaml bootstrap/github-oidc.yaml
       - run: pytest -q

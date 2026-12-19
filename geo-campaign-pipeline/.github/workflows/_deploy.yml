@@ -1,0 +1,84 @@
+name: Deploy environment
+
+# Reusable: deploys one environment. The job runs inside a GitHub *environment*, which is what
+# scopes the OIDC token (repo:<owner>/<repo>:environment:<name>) and lets prod require approval.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      STACK: geo-campaign-${{ inputs.environment }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      CFN_ROLE_ARN: ${{ vars.CFN_ROLE_ARN }}
+      ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
+      EXTRA_PARAMETERS: ${{ vars.EXTRA_PARAMETERS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check configuration
+        run: |
+          for name in AWS_ROLE_ARN CFN_ROLE_ARN ARTIFACT_BUCKET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::GitHub variable $name is not set for the '${{ inputs.environment }}' environment. See docs/ci-cd-setup.md."
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+      - run: pip install -r requirements.txt
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: deploy-${{ inputs.environment }}-${{ github.run_id }}
+
+      - name: Deploy stack
+        run: |
+          sam deploy \
+            --template-file template.yaml \
+            --stack-name "$STACK" \
+            --region "$AWS_REGION" \
+            --s3-bucket "$ARTIFACT_BUCKET" \
+            --s3-prefix "${{ inputs.environment }}" \
+            --role-arn "$CFN_ROLE_ARN" \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides Environment=${{ inputs.environment }} $EXTRA_PARAMETERS
+
+      - name: Upload Glue script
+        run: |
+          BUCKET=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='DataLakeBucketName'].OutputValue" --output text)
+          aws s3 cp glue/streaming_job.py "s3://$BUCKET/glue-scripts/streaming_job.py"
+
+      - name: Smoke test
+        run: PYTHONPATH=src python -m geo_campaign.smoke_test --stack "$STACK" --region "$AWS_REGION"
+
+      - name: Summary
+        if: success()
+        run: echo "### Deployed \`$STACK\` (${{ github.sha }}) and smoke tests passed" >> "$GITHUB_STEP_SUMMARY"
