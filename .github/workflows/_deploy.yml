@@ -30,17 +30,6 @@ jobs:
       # A secret, not a variable: this repository is public, and variables are not masked in logs.
       EXTRA_PARAMETERS: ${{ secrets.EXTRA_PARAMETERS }}
     steps:
-      # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
-      - name: Inspect OIDC token claims
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken('sts.amazonaws.com');
-            const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-            console.log("OIDC Issuer:", payload.iss);
-            console.log("OIDC Audience:", payload.aud);
-            console.log("OIDC Subject:", payload.sub);
-            
       - name: Mask email addresses in logs
         run: |
           for pair in $EXTRA_PARAMETERS; do
@@ -68,6 +57,17 @@ jobs:
         with:
           use-installer: true
       - run: pip install -r requirements.txt
+
+      # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
+      - name: Inspect OIDC token claims
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            console.log("OIDC Issuer:", payload.iss);
+            console.log("OIDC Audience:", payload.aud);
+            console.log("OIDC Subject:", payload.sub);
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
