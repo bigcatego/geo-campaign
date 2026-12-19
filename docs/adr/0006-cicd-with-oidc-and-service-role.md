@@ -23,6 +23,9 @@ Status: accepted
   widens, static keys appear, an action is unpinned, or prod becomes automatic.
 
 ## Known limits (honest list)
+- The repository is public, so Actions logs are public and variables are not masked. Parameter
+  strings (they hold email addresses) are therefore secrets, and email values are explicitly masked
+  before any step can print them. Role ARNs (which contain the AWS account id) remain variables.
 - KMS management actions are scoped to `key/*` in the account, not to one key: key ids do not
   exist until creation, and aliases race with dependent resources. The service role could manage
   other keys in the account.

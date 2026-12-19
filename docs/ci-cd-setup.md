@@ -27,27 +27,35 @@ Repository > Settings > Environments:
 - **prod** (only if you will use it): tick *Required reviewers* and add yourself; under
   *Deployment branches* choose `main` only.
 
-## 3. Set the GitHub variables
+## 3. Set the GitHub variables and secrets
 
-These are not secrets (role ARNs and a bucket name), so they are stored as *variables*.
+Role ARNs and the bucket name are not sensitive, so they are *variables*. The parameter strings
+contain email addresses, so they are **secrets**: if this repository is public, its Actions logs
+are public, and GitHub does not mask variables.
 With the GitHub CLI (or Settings > Secrets and variables > Actions > Variables):
 
 ```bash
 REPO=bigcatego/geo-campaign
 gh variable set PLAN_ROLE_ARN       --repo $REPO --body "<PlanRoleArn>"
 gh variable set ARTIFACT_BUCKET     --repo $REPO --body "<ArtifactBucketName>"
-gh variable set PREVIEW_PARAMETERS  --repo $REPO --body "NotificationEmail=you@example.com AlertEmail=you@example.com"
+gh secret set PREVIEW_PARAMETERS    --repo $REPO --body "NotificationEmail=you@example.com AlertEmail=you@example.com"
 
 gh variable set AWS_ROLE_ARN        --repo $REPO --env dev --body "<DeployRoleArn>"
 gh variable set CFN_ROLE_ARN        --repo $REPO --env dev --body "<CfnServiceRoleArn>"
-gh variable set EXTRA_PARAMETERS    --repo $REPO --env dev --body "NotificationEmail=you@example.com AlertEmail=you@example.com"
+gh secret set EXTRA_PARAMETERS      --repo $REPO --env dev --body "NotificationEmail=you@example.com AlertEmail=you@example.com"
 ```
 
 **Important:** `EXTRA_PARAMETERS` and `PREVIEW_PARAMETERS` must list the same parameters you used
 when you deployed from your laptop (for example `MonthlyBudgetUsd=10`). A deploy resets every
 parameter that is not passed, so a mismatch would, for instance, remove your email subscriptions.
 
+In the web UI these two go under Settings > Secrets and variables > Actions > **Secrets** (and
+**Environment secrets** for `dev`), not under Variables.
+
 ## 4. Protect `main` (recommended)
+
+Also, in the `dev` environment settings, set *Deployment branches* to `main` only.
+
 
 Settings > Branches > add a rule for `main`: require a pull request, and require the
 `validate` checks to pass.
