@@ -77,3 +77,22 @@ def test_pr_preview_is_read_only_and_skips_forks():
     assert "PLAN_ROLE_ARN" in text and "AWS_ROLE_ARN" not in text
     assert "--no-execute-changeset" in text
     assert "delete-change-set" in text
+
+
+def test_parameter_strings_are_secrets_and_masked_because_the_repo_is_public():
+    for name, secret in (
+        ("_deploy.yml", "EXTRA_PARAMETERS"),
+        ("pr-preview.yml", "PREVIEW_PARAMETERS"),
+    ):
+        text = (WORKFLOWS / name).read_text()
+        assert f"secrets.{secret}" in text, name
+        assert f"vars.{secret}" not in text, name
+        assert "::add-mask::" in text, name
+        # the masking step must run before anything else can print the values
+        assert text.index("::add-mask::") < text.index("actions/checkout"), name
+
+
+def test_deploy_refuses_to_silently_drop_deployed_settings():
+    text = (WORKFLOWS / "_deploy.yml").read_text()
+    assert text.index("Refuse to drop settings") < text.index("Deploy stack")
+    assert "NotificationEmail" in text
