@@ -3,5 +3,5 @@ pytest>=8.0
 ruff>=0.5
 cfn-lint>=1.0
 duckdb>=1.0
-sqlglot>=25.0
+sqlglot>=30.40.0
 pyyaml>=6.0
