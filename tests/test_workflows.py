@@ -72,6 +72,7 @@ def test_pr_preview_is_read_only_and_skips_forks():
     wf = load("pr-preview.yml")
     job = wf["jobs"]["changeset"]
     assert "head.repo.full_name == github.repository" in job["if"]
+    assert "dependabot[bot]" in job["if"]
     assert "environment" not in job  # preview must not use the deploy environments/roles
     text = (WORKFLOWS / "pr-preview.yml").read_text()
     assert "PLAN_ROLE_ARN" in text and "AWS_ROLE_ARN" not in text
