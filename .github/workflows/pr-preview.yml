@@ -43,7 +43,7 @@ jobs:
         with:
           python-version: '3.12'
       - if: steps.cfg.outputs.skip != 'true'
-        uses: aws-actions/setup-sam@v2
+        uses: aws-actions/setup-sam@v3
         with:
           use-installer: true
       - if: steps.cfg.outputs.skip != 'true'
