@@ -28,7 +28,7 @@ jobs:
       PREVIEW_PARAMETERS: ${{ vars.PREVIEW_PARAMETERS }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check configuration
         id: cfg
