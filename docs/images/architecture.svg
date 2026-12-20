@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="800" viewBox="0 0 1400 800" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Real-time location-based campaign pipeline: AWS architecture</title>
+<desc id="d">Telecom events flow from a simulator through Kinesis and a Glue streaming job to S3 and DynamoDB; a Lambda turns flagged customers into offers sent by SNS; a daily Step Functions workflow builds Athena summaries; operations guards and a GitHub OIDC CI/CD path surround it.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="1400" height="800" fill="#ffffff"/>
+<text x="30" y="34" font-size="21" font-weight="700" fill="#232F3E">Real-time location-based campaign pipeline</text>
+<text x="30" y="55" font-size="12.5" fill="#5b6472">AWS architecture. Numbers 1 to 7 follow one event from the simulator to the daily summary. Dashed lines are alerts and control actions.</text>
+<rect x="30" y="70" width="1340" height="108" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="90" text-anchor="start" font-size="13" font-weight="700" fill="#232F3E">CI/CD (GitHub Actions, no stored AWS keys)</text>
+<rect x="86" y="96" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(110,120)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="-5,-8 -12,0 -5,8"/><polyline points="5,-8 12,0 5,8"/><line x1="2" y1="-9" x2="-2" y2="9"/></g>
+<text x="110" y="160" text-anchor="middle" font-size="12.5" fill="#232F3E">GitHub repo</text>
+<rect x="266" y="96" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(290,120)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><path d="M-3 -6 L6 0 L-3 6 Z"/></g>
+<text x="290" y="160" text-anchor="middle" font-size="12.5" fill="#232F3E">GitHub Actions</text>
+<text x="290" y="174" text-anchor="middle" font-size="11" fill="#5b6472">CI, PR preview, deploy</text>
+<rect x="456" y="96" width="48" height="48" rx="7" fill="#DD344C"/>
+<g transform="translate(480,120)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="0" cy="-5" r="5"/><path d="M-11 11 A11 8 0 0 1 11 11"/></g>
+<text x="480" y="160" text-anchor="middle" font-size="12.5" fill="#232F3E">IAM role via OIDC</text>
+<text x="480" y="174" text-anchor="middle" font-size="11" fill="#5b6472">environment-scoped trust</text>
+<rect x="656" y="96" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(680,120)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -11 L12 -5 L0 1 L-12 -5 Z"/><path d="M-12 1 L0 7 L12 1"/><path d="M-12 7 L0 13 L12 7"/></g>
+<text x="680" y="160" text-anchor="middle" font-size="12.5" fill="#232F3E">CloudFormation</text>
+<text x="680" y="174" text-anchor="middle" font-size="11" fill="#5b6472">service role, name-scoped</text>
+<path d="M134 120 H264" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M314 120 H454" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M504 120 H654" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M704 120 H770 V205" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="780" y="164" text-anchor="start" font-size="11.5" fill="#5b6472">deploys the stack</text>
+<text x="930" y="106" text-anchor="start" font-size="11.5" fill="#5b6472">PRs: read-only change-set preview as a comment</text>
+<text x="930" y="124" text-anchor="start" font-size="11.5" fill="#5b6472">main: auto-deploy dev, then smoke tests</text>
+<text x="930" y="142" text-anchor="start" font-size="11.5" fill="#5b6472">prod: manual run, reviewer approval; actions pinned to commit SHAs</text>
+<rect x="30" y="192" width="1340" height="555" rx="14" fill="none" stroke="#232F3E" stroke-width="1.6"/>
+<text x="46" y="214" font-size="14" font-weight="700" fill="#232F3E">AWS Cloud (us-east-1)</text>
+<rect x="45" y="228" width="900" height="330" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="59" y="248" text-anchor="start" font-size="13" font-weight="700" fill="#232F3E">Real-time path and campaign trigger</text>
+<rect x="960" y="228" width="395" height="330" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="1341" y="248" text-anchor="end" font-size="13" font-weight="700" fill="#232F3E">Daily batch (00:30 UTC)</text>
+<rect x="76" y="361" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(100,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-10" width="28" height="20" rx="3"/><polyline points="-8,-3 -3,0 -8,3"/><line x1="0" y1="4" x2="7" y2="4"/></g>
+<text x="100" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">Simulator</text>
+<text x="100" y="439" text-anchor="middle" font-size="11" fill="#5b6472">make simulate</text>
+<rect x="216" y="361" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(240,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-12 -7 H8"/><path d="M-12 0 H12"/><path d="M-12 7 H4"/></g>
+<text x="240" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">Kinesis stream</text>
+<text x="240" y="439" text-anchor="middle" font-size="11" fill="#5b6472">KMS encrypted</text>
+<rect x="376" y="361" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(400,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-9" cy="0" r="3"/><circle cx="9" cy="-7" r="3"/><circle cx="9" cy="7" r="3"/><path d="M-6 -1 L6 -6"/><path d="M-6 1 L6 6"/></g>
+<text x="400" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">Glue streaming</text>
+<text x="400" y="439" text-anchor="middle" font-size="11" fill="#5b6472">PySpark, 10 s batches</text>
+<rect x="376" y="268" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(400,292)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<text x="368" y="296" text-anchor="end" font-size="12.5" fill="#232F3E">S3 reference</text>
+<text x="368" y="310" text-anchor="end" font-size="11" fill="#5b6472">profiles, towers, zones</text>
+<rect x="556" y="268" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(580,292)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<text x="580" y="332" text-anchor="middle" font-size="12.5" fill="#232F3E">S3 enriched</text>
+<text x="580" y="346" text-anchor="middle" font-size="11" fill="#5b6472">Parquet dt/hr</text>
+<rect x="556" y="361" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(580,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<text x="580" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">S3 quarantine</text>
+<text x="580" y="439" text-anchor="middle" font-size="11" fill="#5b6472">bad events + reason</text>
+<rect x="556" y="454" width="48" height="48" rx="7" fill="#C925D1"/>
+<g transform="translate(580,478)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<text x="580" y="518" text-anchor="middle" font-size="12.5" fill="#232F3E">DynamoDB flagged</text>
+<text x="580" y="532" text-anchor="middle" font-size="11" fill="#5b6472">one per customer+store</text>
+<rect x="706" y="454" width="48" height="48" rx="7" fill="#ED7100"/>
+<g transform="translate(730,478)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 -11 H-3 L9 11"/><path d="M-1 1 L-9 11"/></g>
+<text x="730" y="518" text-anchor="middle" font-size="12.5" fill="#232F3E">Lambda campaign</text>
+<text x="730" y="532" text-anchor="middle" font-size="11" fill="#5b6472">idempotent, hourly cap</text>
+<rect x="856" y="454" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(880,478)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-8" width="24" height="16" rx="2"/><polyline points="-12,-8 0,2 12,-8"/></g>
+<text x="880" y="518" text-anchor="middle" font-size="12.5" fill="#232F3E">SNS offers</text>
+<text x="880" y="532" text-anchor="middle" font-size="11" fill="#5b6472">email</text>
+<rect x="706" y="361" width="48" height="48" rx="7" fill="#C925D1"/>
+<g transform="translate(730,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<text x="730" y="353" text-anchor="middle" font-size="12.5" fill="#232F3E">DynamoDB offers</text>
+<rect x="856" y="361" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(880,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-10" width="24" height="6" rx="1"/><rect x="-12" y="-2" width="24" height="6" rx="1"/><rect x="-12" y="6" width="24" height="6" rx="1"/></g>
+<text x="880" y="353" text-anchor="middle" font-size="12.5" fill="#232F3E">SQS dead letters</text>
+<path d="M124 385 H214" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="170" cy="372" r="10" fill="#232F3E"/><text x="170" y="376" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">1</text>
+<path d="M264 372 H374" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="320" cy="359" r="10" fill="#232F3E"/><text x="320" y="363" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">2</text>
+<path d="M400 316 V359" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="414" cy="338" r="10" fill="#232F3E"/><text x="414" y="342" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">3</text>
+<path d="M424 385 H505 M505 385 V292 H554 M505 385 H554 M505 385 V478 H554" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M505 292 H554" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M505 385 H554" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M505 478 H554" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="505" cy="340" r="10" fill="#232F3E"/><text x="505" y="344" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">4</text>
+<path d="M604 478 H706" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="655" y="466" text-anchor="middle" font-size="11.5" fill="#5b6472">Streams</text>
+<circle cx="655" cy="494" r="10" fill="#232F3E"/><text x="655" y="498" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">5</text>
+<path d="M754 478 H856" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<circle cx="805" cy="494" r="10" fill="#232F3E"/><text x="805" y="498" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">6</text>
+<path d="M730 454 V409" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M752 459 L862 404" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+<text x="872" y="436" text-anchor="start" font-size="10.5" fill="#5b6472">after 3 retries</text>
+<rect x="986" y="268" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(1010,292)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-3" cy="-3" r="8"/><line x1="3" y1="3" x2="11" y2="11"/></g>
+<text x="1010" y="260" text-anchor="middle" font-size="12.5" fill="#232F3E">Athena</text>
+<rect x="1126" y="268" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(1150,292)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<text x="1150" y="332" text-anchor="middle" font-size="12.5" fill="#232F3E">S3 summaries</text>
+<text x="1150" y="346" text-anchor="middle" font-size="11" fill="#5b6472">Iceberg tables</text>
+<rect x="1266" y="268" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(1290,292)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-11" y="-10" width="22" height="20" rx="2"/><path d="M-11 -3 H11"/><path d="M-11 4 H11"/><path d="M-3 -10 V10"/></g>
+<text x="1290" y="332" text-anchor="middle" font-size="12.5" fill="#232F3E">Glue Data Catalog</text>
+<text x="1290" y="346" text-anchor="middle" font-size="11" fill="#5b6472">partition projection</text>
+<rect x="986" y="361" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1010,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-11" width="9" height="8"/><rect x="3" y="-11" width="9" height="8"/><rect x="-4.5" y="3" width="9" height="8"/><path d="M-7.5 -3 V0 H0 V3"/><path d="M7.5 -3 V0 H0"/></g>
+<text x="1010" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">Step Functions</text>
+<text x="1010" y="439" text-anchor="middle" font-size="11" fill="#5b6472">quality gate</text>
+<rect x="1126" y="361" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1150,385)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><polyline points="0,-6 0,0 5,4"/></g>
+<text x="1150" y="425" text-anchor="middle" font-size="12.5" fill="#232F3E">EventBridge Scheduler</text>
+<text x="1150" y="439" text-anchor="middle" font-size="11" fill="#5b6472">daily</text>
+<path d="M604 292 H984" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="795" y="282" text-anchor="middle" font-size="11.5" fill="#5b6472">reads enriched + quarantine</text>
+<circle cx="700" cy="303" r="10" fill="#232F3E"/><text x="700" y="307" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">7</text>
+<path d="M1034 292 H1126" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1010 361 V318" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1126 385 H1034" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="1010" y="425" text-anchor="middle" font-size="11.5" fill="#5b6472"></text>
+<rect x="45" y="578" width="1310" height="152" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="59" y="598" text-anchor="start" font-size="13" font-weight="700" fill="#232F3E">Operations, cost guards and security</text>
+<rect x="86" y="626" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(110,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="-12,6 -5,-2 0,3 12,-9"/><path d="M-12 11 H12"/></g>
+<text x="110" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">CloudWatch</text>
+<text x="110" y="704" text-anchor="middle" font-size="11" fill="#5b6472">dashboard + 4 alarms</text>
+<rect x="226" y="626" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(250,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,-12 -6,2 0,2 -3,12 6,-3 0,-3 3,-12"/></g>
+<text x="250" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">EventBridge rule</text>
+<text x="250" y="704" text-anchor="middle" font-size="11" fill="#5b6472">Glue job FAILED</text>
+<rect x="386" y="626" width="48" height="48" rx="7" fill="#ED7100"/>
+<g transform="translate(410,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 -11 H-3 L9 11"/><path d="M-1 1 L-9 11"/></g>
+<text x="410" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">Glue watchdog</text>
+<text x="410" y="704" text-anchor="middle" font-size="11" fill="#5b6472">stops runs > 4 h</text>
+<rect x="526" y="626" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(550,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><path d="M0 -6 V6"/><path d="M-4 -3 Q0 -7 4 -3 Q0 1 -4 3 Q0 7 4 3"/></g>
+<text x="550" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">AWS Budgets</text>
+<text x="550" y="704" text-anchor="middle" font-size="11" fill="#5b6472">80% actual, 100% forecast</text>
+<rect x="986" y="626" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1010,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-8" width="24" height="16" rx="2"/><polyline points="-12,-8 0,2 12,-8"/></g>
+<text x="1042" y="654" text-anchor="start" font-size="12.5" fill="#232F3E">SNS alerts</text>
+<rect x="1126" y="626" width="48" height="48" rx="7" fill="#DD344C"/>
+<g transform="translate(1150,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="0" cy="-5" r="5"/><path d="M-11 11 A11 8 0 0 1 11 11"/></g>
+<text x="1150" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">IAM roles</text>
+<text x="1150" y="704" text-anchor="middle" font-size="11" fill="#5b6472">least privilege</text>
+<rect x="1266" y="626" width="48" height="48" rx="7" fill="#DD344C"/>
+<g transform="translate(1290,650)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-6" cy="0" r="5"/><path d="M-1 0 H12"/><path d="M8 0 V5"/><path d="M12 0 V4"/></g>
+<text x="1290" y="690" text-anchor="middle" font-size="12.5" fill="#232F3E">KMS key</text>
+<text x="1290" y="704" text-anchor="middle" font-size="11" fill="#5b6472">encrypts data and topics</text>
+<path d="M122 626 V611 H1010 V626" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M262 626 V611 H1010 V626" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M422 626 V611 H1010 V626" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M562 626 V611 H1010 V626" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1010 611 V626" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M986 385 H968 V611" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M398 626 V568 H330 V397 H374" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+<text x="322" y="520" text-anchor="end" font-size="10.5" fill="#5b6472">stops the job</text>
+<rect x="46" y="763" width="12" height="12" rx="2" fill="#8C4FFF"/><text x="64" y="774" font-size="12" fill="#232F3E">Analytics</text>
+<rect x="133.4" y="763" width="12" height="12" rx="2" fill="#7AA116"/><text x="151.4" y="774" font-size="12" fill="#232F3E">Storage</text>
+<rect x="207.6" y="763" width="12" height="12" rx="2" fill="#C925D1"/><text x="225.6" y="774" font-size="12" fill="#232F3E">Database</text>
+<rect x="288.4" y="763" width="12" height="12" rx="2" fill="#ED7100"/><text x="306.4" y="774" font-size="12" fill="#232F3E">Compute</text>
+<rect x="362.59999999999997" y="763" width="12" height="12" rx="2" fill="#E7157B"/><text x="380.59999999999997" y="774" font-size="12" fill="#232F3E">Integration and management</text>
+<rect x="562.1999999999999" y="763" width="12" height="12" rx="2" fill="#DD344C"/><text x="580.1999999999999" y="774" font-size="12" fill="#232F3E">Security</text>
+<rect x="642.9999999999999" y="763" width="12" height="12" rx="2" fill="#5E5E5E"/><text x="660.9999999999999" y="774" font-size="12" fill="#232F3E">Non-AWS</text>
+</svg>

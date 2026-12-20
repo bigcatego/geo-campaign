@@ -20,10 +20,14 @@ All data is synthetic.
 | 3 | Campaign trigger: DynamoDB Streams, Lambda, offers table, SNS, DLQ ([ADR 0003](docs/adr/0003-offer-idempotency-and-notification-cap.md)) | Built, verified on AWS (a flagged customer becomes exactly one offer, a replay creates no second one, DLQ stays empty). A live Glue-to-inbox demo is still to do |
 | 4 | Daily batch: EventBridge Scheduler, Step Functions, Athena, Iceberg summaries ([ADR 0004](docs/adr/0004-daily-batch-design.md)) | Built, verified on AWS, including an idempotent re-run ([results](#daily-batch-results-2026-12-17)) |
 | 5 | Observability and cost control: dashboard, alarms, budget, Glue watchdog ([ADR 0005](docs/adr/0005-observability-and-cost-guards.md)) | Built and deployed; dashboard and custom metrics verified on AWS (see below). Alarm and watchdog behaviour not yet exercised |
-| 6 | Continuous deployment with GitHub Actions and OIDC ([ADR 0006](docs/adr/0006-cicd-with-oidc-and-service-role.md), [setup](docs/ci-cd-setup.md)) | Built and tested locally; not yet run on GitHub |
-| 7 | Architecture diagram, cost table, demo | Not started |
+| 6 | Continuous deployment with GitHub Actions and OIDC ([ADR 0006](docs/adr/0006-cicd-with-oidc-and-service-role.md), [setup](docs/ci-cd-setup.md)) | Built and verified: a merge to `main` deployed `dev` through OIDC and the CloudFormation service role, and the smoke tests passed |
+| 7 | Architecture diagram, cost table, demo runbook ([demo](docs/demo.md)) | Done. A recorded live run of the demo is still to capture |
 
 ## Architecture
+
+![Architecture of the whole system: CI/CD, real-time path, daily batch, operations and security](docs/images/architecture.svg)
+
+The data flow in more detail:
 
 ```mermaid
 flowchart LR
@@ -53,8 +57,7 @@ flowchart LR
     class WD,CW,ALERT ops
 ```
 
-Dashed grey boxes are the Phase 5 operational guards (deployed; the dashboard and metrics are verified, the alarms and watchdog are not yet exercised). A rendered
-diagram will be added at `docs/architecture.png` in Phase 7.
+Dashed grey boxes are the Phase 5 operational guards (deployed; the dashboard and metrics are verified, the alarms and watchdog are not yet exercised).
 
 ### How an event flows
 
@@ -335,6 +338,7 @@ Stack outputs used by the Makefile: `DataLakeBucketName`, `EventStreamName`,
 | `alarms` | State of every alarm |
 | `dashboard-url` | Print the CloudWatch dashboard URL |
 | `watchdog-run` | Run the Glue cost guard now |
+| `demo-reset` | Dev only: empty the flagged and offers tables so a demo produces fresh offers ([demo](docs/demo.md)) |
 | `bootstrap-cicd` / `cicd-outputs` | One-time: create the GitHub OIDC roles, then print the values to store as GitHub variables |
 | `smoke-test` | Run the post-deploy checks against the deployed stack |
 | `teardown` | Stop the job, empty the bucket, delete the stack |
@@ -386,13 +390,24 @@ since every component is a managed service with no VPC.
 
 ## Cost
 
-Idle cost is low: the KMS key, on-demand DynamoDB tables and one Kinesis shard (roughly
-$11/month at list price). The **Glue streaming job is the expensive part**: it needs at least 2
-workers (2 DPU, roughly $0.88/hour at list price, billed per second while running). Always run
-`make glue-stop` or `make teardown` when you are done. Lambda, SNS and SQS cost cents at this
-volume, and so do Athena (a few small queries a day), Step Functions and the watchdog. The
-budget alert and the watchdog exist because the Glue job is the real risk. Prices are approximate; check current AWS pricing for your region. A full cost table is
-part of Phase 7.
+Approximate list prices for us-east-1; check current AWS pricing before relying on them.
+
+| Component | Idle (stack deployed, nothing running) | While the demo runs |
+|---|---|---|
+| Kinesis, 1 provisioned shard | about $11/month ($0.015 per shard-hour) | plus under $0.05/day at 20 events/s |
+| **Glue streaming job** | **$0** | **about $0.88/hour** (2 DPU at $0.44), billed per second |
+| KMS key | $1/month | requests: cents |
+| CloudWatch | alarms about $0.40/month, up to about $1.50/month for the 5 custom metrics once the job has run; first 3 dashboards free | cents (logs) |
+| DynamoDB (on demand), S3, Lambda, SNS, SQS | cents; free tiers cover most of it | cents |
+| Step Functions, Athena, EventBridge | well under $0.10/month for one daily run | cents |
+| Budgets, Glue Data Catalog | first two budgets free; catalog under the free tier | |
+
+- **Always-on dev stack: about $12 to $14 a month,** almost all of it the Kinesis shard. With
+  `MonthlyBudgetUsd=10` that trips the budget's forecast alert, so tear down between sessions
+  (`make teardown`) or raise the budget.
+- **A 20-minute demo: about $0.30** of Glue time.
+- **The one real risk is a forgotten Glue job** (about $21 a day). The watchdog stops any run older
+  than 4 hours, so the worst case is about $3.50. The budget alert is the second net.
 
 ## Known limitations
 
@@ -416,13 +431,11 @@ From the ADRs, kept visible on purpose:
   well as IAM (see Troubleshooting).
 - **Alarms, the budget and the watchdog have not yet been exercised on AWS** (the dashboard and its
   metrics have).
-- **The CI/CD roles have not yet run on GitHub.** The CloudFormation service role's permissions were
-  derived from the template, so the first deploy may need an action or two added (ADR 0006).
 
 ## Roadmap (pending)
 
-- **Phase 7: documentation.** Rendered architecture diagram, a cost table and a short demo,
-  including a live run from first event to inbox.
+The seven planned phases are done. What would come next:
+
 - **Candidates:** a raw-event archive, parallel summary builds, a density-weighted simulator.
 
 ## Repository layout
@@ -449,7 +462,8 @@ From the ADRs, kept visible on purpose:
 ├── data/reference/               # generated CSVs (git-ignored)
 ├── docs/adr/                     # architecture decision records 0001 to 0006
 ├── docs/ci-cd-setup.md           # one-time CI/CD setup guide
-├── docs/images/                  # screenshots used in this README
+├── docs/demo.md                  # live demo runbook
+├── docs/images/                  # architecture diagram (SVG + PNG) and screenshots
 └── .github/workflows/            # ci, pr-preview, deploy (+ reusable _deploy), CODEOWNERS, dependabot
 ```
 
@@ -457,7 +471,7 @@ From the ADRs, kept visible on purpose:
 
 `make validate` runs the same checks as CI: `ruff check`, `ruff format --check`, `cfn-lint
 template.yaml` and `pytest`. CI runs on every pull request and push to `main`, on Python 3.10 and
-3.12 with Java 17, PySpark, DuckDB and sqlglot, so all 118 tests run. The workflow files are linted with `actionlint`. The Glue job's logic lives in
+3.12 with Java 17, PySpark, DuckDB and sqlglot, so all 125 tests run. The workflow files are linted with `actionlint`. The Glue job's logic lives in
 pure functions (`transform`, `extract_flags`, `write_flags`) so it can be unit-tested without the
 Glue runtime; the Lambda handlers are tested with stubbed AWS clients.
 

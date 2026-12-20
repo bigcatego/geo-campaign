@@ -27,8 +27,16 @@ jobs:
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
       CFN_ROLE_ARN: ${{ vars.CFN_ROLE_ARN }}
       ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
-      EXTRA_PARAMETERS: ${{ vars.EXTRA_PARAMETERS }}
+      # A secret, not a variable: this repository is public, and variables are not masked in logs.
+      EXTRA_PARAMETERS: ${{ secrets.EXTRA_PARAMETERS }}
     steps:
+      - name: Mask email addresses in logs
+        run: |
+          for pair in $EXTRA_PARAMETERS; do
+            value="${pair#*=}"
+            case "$value" in *@*) echo "::add-mask::$value" ;; esac
+          done
+
       - uses: actions/checkout@v4
 
       - name: Check configuration
@@ -50,14 +58,38 @@ jobs:
           use-installer: true
       - run: pip install -r requirements.txt
 
+      # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
+      - name: Inspect OIDC token claims
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            console.log("OIDC Issuer:", payload.iss);
+            console.log("OIDC Audience:", payload.aud);
+            console.log("OIDC Subject:", payload.sub);
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: deploy-${{ inputs.environment }}-${{ github.run_id }}
 
+      - name: Refuse to drop settings that are already deployed
+        run: |
+          # A deploy resets every parameter it is not given. If the secret did not arrive, this
+          # would silently remove the alert subscriptions, so stop instead.
+          CURRENT=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Parameters[?ParameterKey=='NotificationEmail'].ParameterValue" \
+            --output text 2>/dev/null || true)
+          if [ -n "$CURRENT" ] && [ "$CURRENT" != "None" ] && [[ "$EXTRA_PARAMETERS" != *NotificationEmail=* ]]; then
+            echo "::error::The stack has a NotificationEmail but the EXTRA_PARAMETERS secret does not. Set it on the '${{ inputs.environment }}' environment (docs/ci-cd-setup.md)."
+            exit 1
+          fi
+
       - name: Deploy stack
         run: |
+          read -r -a EXTRA <<< "$EXTRA_PARAMETERS"  # "Key=Value Key=Value" -> separate arguments
           sam deploy \
             --template-file template.yaml \
             --stack-name "$STACK" \
@@ -68,7 +100,7 @@ jobs:
             --capabilities CAPABILITY_IAM \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset \
-            --parameter-overrides Environment=${{ inputs.environment }} $EXTRA_PARAMETERS
+            --parameter-overrides "Environment=${{ inputs.environment }}" "${EXTRA[@]}"
 
       - name: Upload Glue script
         run: |
