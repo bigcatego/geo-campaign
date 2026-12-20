@@ -142,8 +142,8 @@ Things that trip people up:
   Kinesis retention).
 - **Confirm both subscription emails.** If you pass `EMAIL`, AWS sends one confirmation for the
   offers topic and one for the alert topic. Nothing arrives until you click them.
-- **Pass `EMAIL` and `PARAMS` on every deploy.** `sam deploy` resets any parameter you do not
-  give it back to its default, so leaving `EMAIL` off a later deploy removes the subscriptions.
+- **`EMAIL` and `PARAMS` are only needed when creating a stack or changing a value.** On an update,
+  SAM sends `UsePreviousValue` for every parameter you leave out, so deployed values are kept.
 - **Wait for `RUNNING`.** A streaming job can take a while to start. `make glue-status`
   shows the last 3 runs and any error.
 - **Do not read the summary tables mid-run.** Each day is rebuilt with a delete followed by an
