@@ -46,7 +46,8 @@ def transform(events, customers, towers, zones):
         "customer_id",
         "segment",
         "age_band",
-        F.col("marketing_opt_in").cast("boolean").alias("marketing_opt_in"),
+        # try_cast: a bad value becomes NULL instead of failing the batch (strict ANSI mode raises)
+        F.expr("try_cast(marketing_opt_in AS boolean)").alias("marketing_opt_in"),
         F.lit(True).alias("_known_customer"),
     )
     zones_ref = zones.groupBy("tower_id").agg(F.collect_set("store_id").alias("zone_store_ids"))
@@ -63,7 +64,9 @@ def transform(events, customers, towers, zones):
     )
 
     annotated = (
-        events.withColumn("event_ts", F.to_timestamp("ts", TS_PATTERN))
+        # try_to_timestamp: a malformed ts becomes NULL (-> quarantine) in every Spark mode;
+        # to_timestamp would raise under ANSI mode, which Spark 4 enables by default.
+        events.withColumn("event_ts", F.try_to_timestamp(F.col("ts"), F.lit(TS_PATTERN)))
         .join(F.broadcast(towers_ref), "tower_id", "left")
         .join(F.broadcast(zones_ref), "tower_id", "left")
         .join(F.broadcast(customers_ref), "customer_id", "left")

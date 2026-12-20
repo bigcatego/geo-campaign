@@ -471,7 +471,7 @@ The seven planned phases are done. What would come next:
 
 `make validate` runs the same checks as CI: `ruff check`, `ruff format --check`, `cfn-lint
 template.yaml` and `pytest`. CI runs on every pull request and push to `main`, on Python 3.10 and
-3.12 with Java 17, PySpark, DuckDB and sqlglot, so all 125 tests run. The workflow files are linted with `actionlint`. The Glue job's logic lives in
+3.12 with Java 17, PySpark, DuckDB and sqlglot, so all 138 tests run (the Spark tests in both ANSI modes). The workflow files are linted with `actionlint`. The Glue job's logic lives in
 pure functions (`transform`, `extract_flags`, `write_flags`) so it can be unit-tested without the
 Glue runtime; the Lambda handlers are tested with stubbed AWS clients.
 
