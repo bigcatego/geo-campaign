@@ -125,8 +125,10 @@ INGEST = datetime(2026, 12, 17, 7, 15, 0)
 GOOD_TS = "2026-12-17T07:14:38.236Z"
 
 
-@pytest.fixture(scope="module")
-def spark():
+# Glue 5.0 runs Spark 3.5 (ANSI off); Spark 4 turns ANSI on by default. Test both so a runtime
+# upgrade cannot silently change how bad data is handled.
+@pytest.fixture(scope="module", params=["false", "true"], ids=["ansi-off", "ansi-on"])
+def spark(request):
     from pyspark.sql import SparkSession
 
     try:
@@ -135,6 +137,7 @@ def spark():
             .appName("tests")
             .config("spark.sql.shuffle.partitions", "1")
             .config("spark.sql.session.timeZone", "UTC")
+            .config("spark.sql.ansi.enabled", request.param)
             .config("spark.ui.enabled", "false")
             .getOrCreate()
         )

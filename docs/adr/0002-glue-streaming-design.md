@@ -15,6 +15,10 @@ Status: accepted
   customer+store per batch is a handful of conditional `PutItem` calls, so a single process is
   simpler and testable. At much larger scale this would move to `foreachPartition`.
 
+- **Tolerant parsing, so Spark upgrades are safe.** The transform uses `try_to_timestamp` and
+  `try_cast`, which return NULL for bad input in every Spark mode. Spark 4 enables ANSI mode by
+  default, where `to_timestamp` and `cast` raise instead; the tests run in both modes.
+
 ## Known trade-offs
 - **Truncated JSON loses its raw payload.** The connector parses JSON with our schema, so a
   truncated record is expected to arrive as an all-null row, which we quarantine as
