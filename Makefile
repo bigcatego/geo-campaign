@@ -16,7 +16,7 @@ stack_output = $(shell aws cloudformation describe-stacks --stack-name $(STACK) 
   --query "Stacks[0].Outputs[?OutputKey=='$(1)'].OutputValue" --output text)
 
 .PHONY: install install-spark data lint test validate simulate-dry deploy upload-script \
-  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq batch-run batch-status batch-results teardown alarms dashboard-url watchdog-run bootstrap-cicd cicd-outputs smoke-test
+  upload-reference simulate glue-start glue-stop glue-status check offers lambda-logs dlq batch-run batch-status batch-results teardown alarms dashboard-url watchdog-run bootstrap-cicd cicd-outputs smoke-test demo-reset
 
 install:            ## install dev dependencies
 	pip install -r requirements-dev.txt
@@ -122,6 +122,9 @@ cicd-outputs:       ## the values to store as GitHub variables (see docs/ci-cd-s
 
 smoke-test:         ## run the post-deploy checks against the deployed stack
 	python -m geo_campaign.smoke_test --stack $(STACK) --region $(REGION)
+
+demo-reset:         ## dev only: empty the flagged and offers tables so a demo produces fresh offers
+	python -m geo_campaign.demo_reset --env dev --region $(REGION)
 
 teardown: glue-stop ## stop the job, empty the bucket, delete the stack
 	aws s3 rm s3://$(call stack_output,DataLakeBucketName) --recursive --region $(REGION)
