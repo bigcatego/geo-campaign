@@ -31,7 +31,7 @@ jobs:
     steps:
       # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
       - name: Inspect OIDC token claims
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const token = await core.getIDToken('sts.amazonaws.com');
@@ -47,7 +47,7 @@ jobs:
             case "$value" in *@*) echo "::add-mask::$value" ;; esac
           done
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check configuration
         id: cfg
@@ -58,15 +58,15 @@ jobs:
           fi
 
       - if: steps.cfg.outputs.skip != 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - if: steps.cfg.outputs.skip != 'true'
-        uses: aws-actions/setup-sam@v2
+        uses: aws-actions/setup-sam@v3
         with:
           use-installer: true
       - if: steps.cfg.outputs.skip != 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ env.PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
