@@ -177,3 +177,12 @@ def test_artifact_bucket_is_private_and_tls_only(tpl):
     assert (
         policy["Effect"] == "Deny" and policy["Condition"]["Bool"]["aws:SecureTransport"] == "false"
     )
+
+
+def test_service_role_can_expand_the_sam_transform(tpl):
+    # With a service role, CloudFormation runs the AWS::Serverless transform as that role.
+    stmt = next(
+        s for s in statements(tpl["Resources"]["CfnServiceRole"]) if s["Sid"] == "UseSamTransform"
+    )
+    assert stmt["Action"] == "cloudformation:CreateChangeSet"
+    assert stmt["Resource"]["Fn::Sub"].endswith(":aws:transform/Serverless-2016-10-31")

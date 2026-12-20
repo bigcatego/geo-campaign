@@ -45,9 +45,9 @@ gh variable set CFN_ROLE_ARN        --repo $REPO --env dev --body "<CfnServiceRo
 gh secret set EXTRA_PARAMETERS      --repo $REPO --env dev --body "NotificationEmail=you@example.com AlertEmail=you@example.com"
 ```
 
-**Important:** `EXTRA_PARAMETERS` and `PREVIEW_PARAMETERS` must list the same parameters you used
-when you deployed from your laptop (for example `MonthlyBudgetUsd=10`). A deploy resets every
-parameter that is not passed, so a mismatch would, for instance, remove your email subscriptions.
+`EXTRA_PARAMETERS` and `PREVIEW_PARAMETERS` are **optional** on an existing stack: SAM keeps the
+deployed value of any parameter you leave out (it sends `UsePreviousValue`). Set them when the
+stack is created from scratch (for example after `make teardown`) or to change a value.
 
 In the web UI these two go under Settings > Secrets and variables > Actions > **Secrets** (and
 **Environment secrets** for `dev`), not under Variables.

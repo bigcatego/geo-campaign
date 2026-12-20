@@ -27,7 +27,9 @@ jobs:
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
       CFN_ROLE_ARN: ${{ vars.CFN_ROLE_ARN }}
       ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
-      # A secret, not a variable: this repository is public, and variables are not masked in logs.
+      # Optional. Parameters left out keep their deployed values (SAM sends UsePreviousValue); this is only
+      # needed to create a stack from scratch or to change a value. A secret, not a variable: the repository
+      # is public, and variables are not masked in logs.
       EXTRA_PARAMETERS: ${{ secrets.EXTRA_PARAMETERS }}
     steps:
       - name: Mask email addresses in logs
@@ -74,18 +76,6 @@ jobs:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: deploy-${{ inputs.environment }}-${{ github.run_id }}
-
-      - name: Refuse to drop settings that are already deployed
-        run: |
-          # A deploy resets every parameter it is not given. If the secret did not arrive, this
-          # would silently remove the alert subscriptions, so stop instead.
-          CURRENT=$(aws cloudformation describe-stacks --stack-name "$STACK" \
-            --query "Stacks[0].Parameters[?ParameterKey=='NotificationEmail'].ParameterValue" \
-            --output text 2>/dev/null || true)
-          if [ -n "$CURRENT" ] && [ "$CURRENT" != "None" ] && [[ "$EXTRA_PARAMETERS" != *NotificationEmail=* ]]; then
-            echo "::error::The stack has a NotificationEmail but the EXTRA_PARAMETERS secret does not. Set it on the '${{ inputs.environment }}' environment (docs/ci-cd-setup.md)."
-            exit 1
-          fi
 
       - name: Deploy stack
         run: |

@@ -25,7 +25,7 @@ def test_no_static_aws_credentials_anywhere():
             assert bad not in text, f"{path.name} mentions {bad}"
 
 
-def test_every_action_is_pinned_to_a_version():
+def test_every_action_is_pinned_to_an_immutable_commit():
     for path in all_files():
         for line in path.read_text().splitlines():
             m = re.match(r"\s*-?\s*uses:\s*(\S+)", line)
@@ -35,7 +35,10 @@ def test_every_action_is_pinned_to_a_version():
             if ref.startswith("docker://"):
                 assert not ref.endswith(":latest") and ":" in ref[len("docker://") :], ref
             else:
-                assert "@" in ref, f"{path.name}: unpinned {ref}"
+                # a tag can be moved to different code; a full commit SHA cannot
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), (
+                    f"{path.name}: not pinned to a SHA: {ref}"
+                )
 
 
 def test_ci_workflow_cannot_get_aws_credentials():
@@ -91,9 +94,3 @@ def test_parameter_strings_are_secrets_and_masked_because_the_repo_is_public():
         assert "::add-mask::" in text, name
         # the masking step must run before anything else can print the values
         assert text.index("::add-mask::") < text.index("actions/checkout"), name
-
-
-def test_deploy_refuses_to_silently_drop_deployed_settings():
-    text = (WORKFLOWS / "_deploy.yml").read_text()
-    assert text.index("Refuse to drop settings") < text.index("Deploy stack")
-    assert "NotificationEmail" in text
