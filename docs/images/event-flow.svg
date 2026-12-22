@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="860" viewBox="0 0 1400 860" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Event and batch decision flow</title><desc id="d">How one telecom event is validated, enriched, flagged once, turned into at most one offer, and how the daily batch decides whether to publish summaries.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="1400" height="860" fill="#ffffff"/>
+<text x="30" y="34" font-size="21" font-weight="700" fill="#232F3E">How an event flows: the decisions that shape the result</text>
+<text x="30" y="55" font-size="12.5" fill="#5b6472">Real-time path on top, daily batch below. Diamonds are the decisions the system makes for you.</text>
+<rect x="30" y="75" width="1340" height="430" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="99" font-size="13" font-weight="700" fill="#232F3E">Real-time path</text>
+<rect x="66" y="141" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(90,165)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-10" width="28" height="20" rx="3"/><polyline points="-8,-3 -3,0 -8,3"/><line x1="0" y1="4" x2="7" y2="4"/></g>
+<rect x="201" y="141" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(225,165)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-12 -7 H8"/><path d="M-12 0 H12"/><path d="M-12 7 H4"/></g>
+<rect x="336" y="141" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(360,165)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-9" cy="0" r="3"/><circle cx="9" cy="-7" r="3"/><circle cx="9" cy="7" r="3"/><path d="M-6 -1 L6 -6"/><path d="M-6 1 L6 6"/></g>
+<polygon points="520,129 578,165 520,201 462,165" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="520" y="163" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Valid</text>
+<text x="520" y="177" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">event?</text>
+<polygon points="690,129 748,165 690,201 632,165" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="690" y="163" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">In zone,</text>
+<text x="690" y="177" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">opted in?</text>
+<polygon points="860,129 918,165 860,201 802,165" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="860" y="163" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Already</text>
+<text x="860" y="177" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">flagged?</text>
+<rect x="1006" y="141" width="48" height="48" rx="7" fill="#C925D1"/>
+<g transform="translate(1030,165)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<rect x="1166" y="141" width="48" height="48" rx="7" fill="#ED7100"/>
+<g transform="translate(1190,165)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 -11 H-3 L9 11"/><path d="M-1 1 L-9 11"/></g>
+<path d="M114 165 H201" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M249 165 H336" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M384 165 H462" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M578 165 H632" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M748 165 H802" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M918 165 H1006" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1054 165 H1166" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="605" y="157" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<text x="775" y="157" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<text x="962" y="157" text-anchor="middle" font-size="11" fill="#5b6472">no</text>
+<rect x="336" y="286" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(360,310)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<path d="M360 189 V286" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="496" y="286" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(520,310)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<path d="M520 201 V286" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="532" y="245" text-anchor="start" font-size="11" fill="#5b6472">no</text>
+<rect x="615.0" y="295" width="150" height="30" rx="15" fill="#fff" stroke="#232F3E" stroke-width="1.4"/>
+<text x="690" y="314" text-anchor="middle" font-size="11.5" fill="#232F3E">Stored only, no flag</text>
+<path d="M690 201 V295" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="702" y="245" text-anchor="start" font-size="11" fill="#5b6472">no</text>
+<rect x="785.0" y="295" width="150" height="30" rx="15" fill="#fff" stroke="#232F3E" stroke-width="1.4"/>
+<text x="860" y="314" text-anchor="middle" font-size="11.5" fill="#232F3E">Dropped as duplicate</text>
+<path d="M860 201 V295" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="872" y="245" text-anchor="start" font-size="11" fill="#5b6472">yes</text>
+<rect x="1286" y="286" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1310,310)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-10" width="24" height="6" rx="1"/><rect x="-12" y="-2" width="24" height="6" rx="1"/><rect x="-12" y="6" width="24" height="6" rx="1"/></g>
+<path d="M1214 165 H1310 V286" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+<rect x="1166" y="411" width="48" height="48" rx="7" fill="#C925D1"/>
+<g transform="translate(1190,435)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<path d="M1190 189 V411" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<polygon points="1000,399 1058,435 1000,471 942,435" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="1000" y="433" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Under</text>
+<text x="1000" y="447" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">hourly cap?</text>
+<path d="M1166 435 H1058" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="796" y="411" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(820,435)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-8" width="24" height="16" rx="2"/><polyline points="-12,-8 0,2 12,-8"/></g>
+<path d="M942 435 H844" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="893" y="427" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<text x="1000" y="485" text-anchor="middle" font-size="10.5" fill="#5b6472">no: stored as SUPPRESSED_CAP</text>
+<rect x="30" y="525" width="1340" height="285" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="549" font-size="13" font-weight="700" fill="#232F3E">Daily batch (00:30 UTC)</text>
+<rect x="76" y="611" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(100,635)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><polyline points="0,-6 0,0 5,4"/></g>
+<rect x="266" y="611" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(290,635)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-11" width="9" height="8"/><rect x="3" y="-11" width="9" height="8"/><rect x="-4.5" y="3" width="9" height="8"/><path d="M-7.5 -3 V0 H0 V3"/><path d="M7.5 -3 V0 H0"/></g>
+<rect x="456" y="611" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(480,635)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-3" cy="-3" r="8"/><line x1="3" y1="3" x2="11" y2="11"/></g>
+<polygon points="680,599 738,635 680,671 622,635" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="680" y="633" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Gate</text>
+<text x="680" y="647" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">passes?</text>
+<text x="680" y="589" text-anchor="middle" font-size="11" fill="#5b6472">data present, quarantine under threshold</text>
+<rect x="876" y="611" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(900,635)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-3" cy="-3" r="8"/><line x1="3" y1="3" x2="11" y2="11"/></g>
+<rect x="1066" y="611" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(1090,635)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<path d="M124 635 H266" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M314 635 H456" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M504 635 H622" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M738 635 H876" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="807" y="627" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<path d="M924 635 H1066" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="656" y="711" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(680,735)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-8" width="24" height="16" rx="2"/><polyline points="-12,-8 0,2 12,-8"/></g>
+<path d="M680 671 V711" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="692" y="696" text-anchor="start" font-size="11" fill="#5b6472">no</text>
+<rect x="30" y="829" width="14" height="14" rx="3" fill="#8C4FFF"/>
+<text x="50" y="841" font-size="12.5" fill="#232F3E">Analytics</text>
+<rect x="139" y="829" width="14" height="14" rx="3" fill="#7AA116"/>
+<text x="159" y="841" font-size="12.5" fill="#232F3E">Storage</text>
+<rect x="234" y="829" width="14" height="14" rx="3" fill="#C925D1"/>
+<text x="254" y="841" font-size="12.5" fill="#232F3E">Database</text>
+<rect x="336" y="829" width="14" height="14" rx="3" fill="#ED7100"/>
+<text x="356" y="841" font-size="12.5" fill="#232F3E">Compute</text>
+<rect x="431" y="829" width="14" height="14" rx="3" fill="#E7157B"/>
+<text x="451" y="841" font-size="12.5" fill="#232F3E">Integration and management</text>
+<rect x="659" y="829" width="14" height="14" rx="3" fill="#DD344C"/>
+<text x="679" y="841" font-size="12.5" fill="#232F3E">Security</text>
+<rect x="761" y="829" width="14" height="14" rx="3" fill="#5E5E5E"/>
+<text x="781" y="841" font-size="12.5" fill="#232F3E">Non-AWS</text>
+<polygon points="864,828 872,836 864,844 856,836" fill="#fff" stroke="#232F3E" stroke-width="1.5"/>
+<text x="880" y="841" font-size="12.5" fill="#232F3E">Decision</text>
+<text x="90" y="205" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Simulator</text>
+<text x="90" y="219" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make simulate</text>
+<text x="225" y="205" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Kinesis stream</text>
+<text x="225" y="219" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">KMS encrypted</text>
+<text x="360" y="205" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Glue streaming</text>
+<text x="360" y="219" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">10 s micro-batches</text>
+<text x="1030" y="205" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">DynamoDB flagged</text>
+<text x="1030" y="219" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">one per customer + store</text>
+<text x="1190" y="205" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Lambda campaign</text>
+<text x="1190" y="219" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">via DynamoDB Streams</text>
+<text x="360" y="350" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">S3 enriched</text>
+<text x="360" y="364" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">every valid event, Parquet</text>
+<text x="520" y="350" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">S3 quarantine</text>
+<text x="520" y="364" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">reason code kept</text>
+<text x="1310" y="350" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SQS DLQ</text>
+<text x="1310" y="364" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">after 3 retries</text>
+<text x="1190" y="475" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">DynamoDB offers</text>
+<text x="1190" y="489" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">idempotent put</text>
+<text x="820" y="475" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SNS offers topic</text>
+<text x="820" y="489" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">status SENT, email</text>
+<text x="100" y="675" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">EventBridge Scheduler</text>
+<text x="100" y="689" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">disabled by default</text>
+<text x="290" y="675" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Step Functions</text>
+<text x="290" y="689" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">daily workflow</text>
+<text x="480" y="675" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Athena</text>
+<text x="480" y="689" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">quality row for the day</text>
+<text x="900" y="675" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Athena</text>
+<text x="900" y="689" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">delete + insert per day</text>
+<text x="1090" y="675" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">S3 Iceberg summaries</text>
+<text x="1090" y="689" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">store, segment, quality</text>
+<text x="680" y="775" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SNS alert topic</text>
+<text x="680" y="789" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">alert and stop; summaries untouched</text>
+</svg>
