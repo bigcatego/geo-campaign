@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="930" viewBox="0 0 1400 930" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">End-to-end run flow</title><desc id="d">Operator workflow: validate locally, deploy through CI or make deploy, run the pipeline, optionally run the daily batch, then stop or tear down.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="1400" height="930" fill="#ffffff"/>
+<text x="30" y="34" font-size="21" font-weight="700" fill="#232F3E">Real-time location-based campaign pipeline: end-to-end run flow</text>
+<text x="30" y="55" font-size="12.5" fill="#5b6472">Follow the numbered bands top to bottom. Diamonds are the decisions you make; everything else runs as written.</text>
+<rect x="30" y="75" width="1340" height="140" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="99" font-size="13" font-weight="700" fill="#232F3E">1  Prepare locally</text>
+<text x="44" y="119" font-size="11" fill="#5b6472">No AWS account needed.</text>
+<text x="44" y="134" font-size="11" fill="#5b6472">Requires Python 3.10 or newer.</text>
+<rect x="336" y="111" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(360,135)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-10" width="28" height="20" rx="3"/><polyline points="-8,-3 -3,0 -8,3"/><line x1="0" y1="4" x2="7" y2="4"/></g>
+<rect x="526" y="111" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(550,135)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<rect x="716" y="111" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(740,135)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><polyline points="-5,0 -1,4 6,-4"/></g>
+<polygon points="940,99 998,135 940,171 882,135" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="940" y="133" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Checks</text>
+<text x="940" y="147" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">pass?</text>
+<path d="M384 135 H526" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M574 135 H716" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M764 135 H882" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M998 135 H1100" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="1049" y="127" text-anchor="middle" font-size="11" fill="#5b6472">no</text>
+<rect x="1100.0" y="120" width="180" height="30" rx="15" fill="#fff" stroke="#232F3E" stroke-width="1.4"/>
+<text x="1190" y="139" text-anchor="middle" font-size="11.5" fill="#232F3E">Fix, then re-run validate</text>
+<path d="M940 171 V230 H360" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M360 230 V257" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="952" y="198" text-anchor="start" font-size="11" fill="#5b6472">yes</text>
+<rect x="30" y="245" width="1340" height="235" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="269" font-size="13" font-weight="700" fill="#232F3E">2  Deploy the stack</text>
+<text x="44" y="289" font-size="11" fill="#5b6472">Choose CI or the CLI.</text>
+<text x="44" y="304" font-size="11" fill="#5b6472">Alert emails are optional.</text>
+<polygon points="360,329 418,365 360,401 302,365" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="360" y="363" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Deploy</text>
+<text x="360" y="377" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">how?</text>
+<text x="560" y="282" text-anchor="middle" font-size="10.5" fill="#5b6472">prod: manual run with reviewer approval</text>
+<rect x="536" y="288" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(560,312)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle r="11"/><path d="M-3 -6 L6 0 L-3 6 Z"/></g>
+<rect x="536" y="396" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(560,420)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-10" width="28" height="20" rx="3"/><polyline points="-8,-3 -3,0 -8,3"/><line x1="0" y1="4" x2="7" y2="4"/></g>
+<path d="M418 365 H460" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M460 312 V420" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M460 312 H534" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M460 420 H534" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="440" y="357" text-anchor="end" font-size="11" fill="#5b6472">CI</text>
+<text x="440" y="392" text-anchor="end" font-size="11" fill="#5b6472">CLI</text>
+<rect x="766" y="341" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(790,365)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -11 L12 -5 L0 1 L-12 -5 Z"/><path d="M-12 1 L0 7 L12 1"/><path d="M-12 7 L0 13 L12 7"/></g>
+<path d="M584 312 H680 V420 H584" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M680 365 H690" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M680 365 H764" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<polygon points="1010,329 1068,365 1010,401 952,365" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="1010" y="363" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Alert</text>
+<text x="1010" y="377" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">emails?</text>
+<path d="M814 365 H952" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1068 365 H1120" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1120 312 V420" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1120 312 H1194" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1120 420 H1155" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="1112" y="306" text-anchor="end" font-size="11" fill="#5b6472">yes</text>
+<text x="1112" y="441" text-anchor="end" font-size="11" fill="#5b6472">no</text>
+<rect x="1196" y="288" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1220,312)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-8" width="24" height="16" rx="2"/><polyline points="-12,-8 0,2 12,-8"/></g>
+<rect x="1155.0" y="405" width="170" height="30" rx="15" fill="#fff" stroke="#232F3E" stroke-width="1.4"/>
+<text x="1240" y="424" text-anchor="middle" font-size="11.5" fill="#232F3E">Skip: no alert emails</text>
+<path d="M1244 312 H1350 V495 H360" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1325 420 H1350" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M360 495 V527" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="30" y="510" width="1340" height="150" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="534" font-size="13" font-weight="700" fill="#232F3E">3  Run the pipeline</text>
+<text x="44" y="554" font-size="11" fill="#5b6472">Start the job before the</text>
+<text x="44" y="569" font-size="11" fill="#5b6472">simulator, or events are missed.</text>
+<rect x="336" y="556" width="48" height="48" rx="7" fill="#7AA116"/>
+<g transform="translate(360,580)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-8" rx="12" ry="4"/><path d="M-12 -8 L-9 12 H9 L12 -8"/></g>
+<rect x="536" y="556" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(560,580)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-9" cy="0" r="3"/><circle cx="9" cy="-7" r="3"/><circle cx="9" cy="7" r="3"/><path d="M-6 -1 L6 -6"/><path d="M-6 1 L6 6"/></g>
+<polygon points="770,544 828,580 770,616 712,580" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="770" y="578" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Status</text>
+<text x="770" y="592" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">RUNNING?</text>
+<rect x="956" y="556" width="48" height="48" rx="7" fill="#5E5E5E"/>
+<g transform="translate(980,580)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-10" width="28" height="20" rx="3"/><polyline points="-8,-3 -3,0 -8,3"/><line x1="0" y1="4" x2="7" y2="4"/></g>
+<rect x="1166" y="556" width="48" height="48" rx="7" fill="#C925D1"/>
+<g transform="translate(1190,580)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="0" cy="-9" rx="11" ry="4"/><path d="M-11 -9 V9 A11 4 0 0 0 11 9 V-9"/><path d="M-11 0 A11 4 0 0 0 11 0"/></g>
+<path d="M384 580 H536" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M584 580 H712" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M828 580 H956" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1004 580 H1166" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="892" y="572" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<text x="770" y="536" text-anchor="middle" font-size="10.5" fill="#5b6472">no: wait, then re-check</text>
+<path d="M1214 580 H1350 V675 H360" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M360 675 V707" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<rect x="30" y="690" width="1340" height="190" rx="12" fill="#f6f8fa" stroke="#9aa4b2" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="44" y="714" font-size="13" font-weight="700" fill="#232F3E">4  Summarise and finish</text>
+<text x="44" y="734" font-size="11" fill="#5b6472">Daily batch is optional.</text>
+<text x="44" y="749" font-size="11" fill="#5b6472">Stop Glue to stop billing.</text>
+<polygon points="360,729 418,765 360,801 302,765" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="360" y="763" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Daily</text>
+<text x="360" y="777" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">summaries?</text>
+<rect x="546" y="741" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(570,765)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="-12" y="-11" width="9" height="8"/><rect x="3" y="-11" width="9" height="8"/><rect x="-4.5" y="3" width="9" height="8"/><path d="M-7.5 -3 V0 H0 V3"/><path d="M7.5 -3 V0 H0"/></g>
+<rect x="776" y="741" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(800,765)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-3" cy="-3" r="8"/><line x1="3" y1="3" x2="11" y2="11"/></g>
+<polygon points="1010,729 1068,765 1010,801 952,765" fill="#fff" stroke="#232F3E" stroke-width="1.8"/>
+<text x="1010" y="763" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">Keep the</text>
+<text x="1010" y="777" text-anchor="middle" font-size="11.5" font-weight="700" fill="#232F3E">stack?</text>
+<path d="M418 765 H546" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="482" y="757" text-anchor="middle" font-size="11" fill="#5b6472">yes</text>
+<path d="M594 765 H776" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M824 765 H952" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M360 801 V845 H1010" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1010 845 V803" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="372" y="839" text-anchor="start" font-size="11" fill="#5b6472">no</text>
+<path d="M1068 765 H1110" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1110 722 V812" fill="none" stroke="#4b5563" stroke-width="1.6"/>
+<path d="M1110 722 H1194" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M1110 812 H1194" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="1102" y="716" text-anchor="end" font-size="11" fill="#5b6472">yes</text>
+<text x="1102" y="830" text-anchor="end" font-size="11" fill="#5b6472">no</text>
+<rect x="1196" y="698" width="48" height="48" rx="7" fill="#8C4FFF"/>
+<g transform="translate(1220,722)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-9" cy="0" r="3"/><circle cx="9" cy="-7" r="3"/><circle cx="9" cy="7" r="3"/><path d="M-6 -1 L6 -6"/><path d="M-6 1 L6 6"/></g>
+<rect x="1196" y="788" width="48" height="48" rx="7" fill="#E7157B"/>
+<g transform="translate(1220,812)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -11 L12 -5 L0 1 L-12 -5 Z"/><path d="M-12 1 L0 7 L12 1"/><path d="M-12 7 L0 13 L12 7"/></g>
+<rect x="30" y="901" width="14" height="14" rx="3" fill="#8C4FFF"/>
+<text x="50" y="913" font-size="12.5" fill="#232F3E">Analytics</text>
+<rect x="139" y="901" width="14" height="14" rx="3" fill="#7AA116"/>
+<text x="159" y="913" font-size="12.5" fill="#232F3E">Storage</text>
+<rect x="234" y="901" width="14" height="14" rx="3" fill="#C925D1"/>
+<text x="254" y="913" font-size="12.5" fill="#232F3E">Database</text>
+<rect x="336" y="901" width="14" height="14" rx="3" fill="#ED7100"/>
+<text x="356" y="913" font-size="12.5" fill="#232F3E">Compute</text>
+<rect x="431" y="901" width="14" height="14" rx="3" fill="#E7157B"/>
+<text x="451" y="913" font-size="12.5" fill="#232F3E">Integration and management</text>
+<rect x="659" y="901" width="14" height="14" rx="3" fill="#DD344C"/>
+<text x="679" y="913" font-size="12.5" fill="#232F3E">Security</text>
+<rect x="761" y="901" width="14" height="14" rx="3" fill="#5E5E5E"/>
+<text x="781" y="913" font-size="12.5" fill="#232F3E">Non-AWS</text>
+<polygon points="864,900 872,908 864,916 856,908" fill="#fff" stroke="#232F3E" stroke-width="1.5"/>
+<text x="880" y="913" font-size="12.5" fill="#232F3E">Decision</text>
+<text x="360" y="175" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make install</text>
+<text x="360" y="189" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">dev dependencies</text>
+<text x="550" y="175" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make data</text>
+<text x="550" y="189" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">synthetic reference CSVs</text>
+<text x="740" y="175" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make validate</text>
+<text x="740" y="189" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">ruff, cfn-lint, pytest</text>
+<text x="560" y="352" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Merge to main</text>
+<text x="560" y="366" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GitHub Actions deploys dev</text>
+<text x="560" y="460" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make deploy ENV=dev</text>
+<text x="560" y="474" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">uploads the Glue script</text>
+<text x="790" y="405" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">CloudFormation stack</text>
+<text x="790" y="419" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">service role, name-scoped</text>
+<text x="1220" y="352" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Pass EMAIL=...</text>
+<text x="1220" y="366" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">confirm both subscriptions</text>
+<text x="360" y="620" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">upload-reference</text>
+<text x="360" y="634" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">customers, towers, zones</text>
+<text x="560" y="620" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">glue-start</text>
+<text x="560" y="634" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">streaming job</text>
+<text x="980" y="620" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make simulate</text>
+<text x="980" y="634" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">20 events/s, Ctrl-C stops</text>
+<text x="1190" y="620" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">check, offers, dlq</text>
+<text x="1190" y="634" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SENT, SUPPRESSED_CAP, DLQ 0</text>
+<text x="570" y="805" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make batch-run DATE</text>
+<text x="570" y="819" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">about 10 min, quality gate first</text>
+<text x="800" y="805" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make batch-results</text>
+<text x="800" y="819" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">quality, store, segment</text>
+<text x="1220" y="762" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make glue-stop</text>
+<text x="1220" y="776" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">stack idle, about $12 to $14 a month</text>
+<text x="1220" y="852" text-anchor="middle" font-size="12.5" fill="#232F3E" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make teardown</text>
+<text x="1220" y="866" text-anchor="middle" font-size="11" fill="#5b6472" stroke="#f6f8fa" stroke-width="5" paint-order="stroke" stroke-linejoin="round">deletes the stack and its data</text>
+</svg>

@@ -39,7 +39,7 @@ jobs:
             case "$value" in *@*) echo "::add-mask::$value" ;; esac
           done
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check configuration
         run: |
@@ -50,19 +50,19 @@ jobs:
             fi
           done
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: requirements.txt
-      - uses: aws-actions/setup-sam@v3
+      - uses: aws-actions/setup-sam@341eee193f458fa5aae5d52c94b0c5cf3a1c5a52 # v3
         with:
           use-installer: true
       - run: pip install -r requirements.txt
 
       # TEMPORARY: prints the identity GitHub presents to AWS. Delete once the deploy works.
       - name: Inspect OIDC token claims
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const token = await core.getIDToken('sts.amazonaws.com');
@@ -71,7 +71,7 @@ jobs:
             console.log("OIDC Audience:", payload.aud);
             console.log("OIDC Subject:", payload.sub);
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
